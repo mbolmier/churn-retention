@@ -179,3 +179,17 @@ Chaque décision : ce qu'on a choisi, les alternatives écartées, pourquoi. Les
   - **Effet de saison.** La contribution de `cutoff_month` est sortie de cette liste et affichée comme « effet de saison », commun à toute la coupure.
 - **Alternatives.** L'importance native de LightGBM (nombre de découpes ou gain, sans sens ni lecture par client) ; l'importance par permutation (globale seulement) ; LIME (approximation locale, instable d'un essai à l'autre) ; expliquer les probabilités calibrées (les contributions ne s'additionnent plus).
 - **Pourquoi.** SHAP donne la même lecture globale et individuelle, avec un sens (le facteur pousse vers le départ ou vers la fidélité), ce dont l'étape 7 a besoin pour proposer une action. Dans une coupure, `cutoff_month` vaut la même chose pour tous les clients : c'est la feature la plus « importante » au test (moyenne |SHAP| 0,59), mais elle dit seulement « septembre est un mois calme ». Ce n'est pas un levier commercial, donc on ne la présente pas comme une raison propre au client.
+
+## D-020 — Courbe de gain : hypothèses chiffrées (décision métier de Martin) et règle de ciblage
+
+- **Décision.**
+  - **Simulation.** Elle porte sur la coupure de test (2011-09-01), avec le modèle final figé. Pour chaque client contacté :
+    - s'il serait vraiment parti, l'action le retient avec une probabilité **s** et protège sa **valeur** ;
+    - qu'il parte ou non, l'appel coûte **c**.
+  - **Calcul.** CA protégé = s × valeur, sommé sur les clients contactés partis. Gain net = marge **m** × CA protégé − c × nombre de clients contactés.
+  - **Valeur d'un client retenu.** Son CA des 90 jours avant la coupure, pris comme estimation du trimestre suivant. Il est connu à la coupure.
+  - **Hypothèses retenues par Martin** (scénario central, appel seul, sans remise) : s = 20 %, c = 20 £, m = 30 %. Sensibilité : un scénario prudent (10 %, 30 £, 25 %) et un optimiste (30 %, 10 £, 40 %).
+  - **Règle de ciblage.** On contacte un client si son gain espéré est positif : p × s × m × valeur > c, avec p la probabilité calibrée. Les clients sont classés par ce gain espéré. La courbe par probabilité seule et le ciblage au hasard sont tracés pour comparaison.
+- **Alternatives.** Une remise de 5 % sur la commande suivante, accordée aussi aux clients qui seraient restés (option B, écartée par Martin). La valeur comme CA réel du trimestre suivant (inconnue au moment de décider, et nulle pour les partants). Un ciblage à taille fixe (top 10 %). Un seuil choisi au maximum de la courbe du test.
+- **Pourquoi.** Un appel commercial est l'action la plus simple à défendre en B2B, et son coût est clair. La règle du gain espéré découle des hypothèses : elle ne se règle pas sur le test, contrairement à un seuil choisi au sommet de la courbe observée. Elle utilise la probabilité calibrée, d'où l'intérêt de la calibration (D-017). Classer par gain espéré plutôt que par probabilité seule fait passer d'abord les gros clients à risque, ce que la courbe permet de vérifier.
+- **Limites assumées.** Le taux de succès est une hypothèse, pas une mesure : seule une campagne avec un groupe témoin le mesurerait. La valeur du trimestre précédent surestime celle des clients qui ralentissaient déjà. Le gain est simulé sur une seule coupure, septembre, un mois calme.
