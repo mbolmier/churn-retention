@@ -1,0 +1,8 @@
+version: 2
+
+sources:
+  - name: raw
+    schema: raw
+    description: Raw Online Retail II rows loaded by `churn.ingest`, without any filtering.
+    tables:
+      - name: online_retail

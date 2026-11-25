@@ -1,0 +1,29 @@
+version: 2
+
+models:
+  - name: customer_features
+    description: >
+      Features per customer and cutoff, built only from transactions strictly before the
+      cutoff. `last_purchase_day` and `last_country` are kept for checks and display;
+      they are not model features.
+    data_tests:
+      - unique:
+          column_name: "concat(customer_id, '|', cutoff_date)"
+    columns:
+      - name: recency_days
+        description: Days between the last purchase day and the cutoff (1 to N).
+        data_tests: [not_null]
+      - name: split
+        data_tests: [not_null]
+
+  - name: churn_labels
+    description: churned = no purchase in the N days after the cutoff (null at the scoring date).
+    data_tests:
+      - unique:
+          column_name: "concat(customer_id, '|', cutoff_date)"
+
+  - name: churn_dataset
+    description: customer_features joined with churn_labels, one row per customer and cutoff.
+    data_tests:
+      - unique:
+          column_name: "concat(customer_id, '|', cutoff_date)"

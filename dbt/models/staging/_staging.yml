@@ -1,0 +1,17 @@
+version: 2
+
+models:
+  - name: stg_transactions
+    description: >
+      One row per cleaned transaction line: deduplicated, known customer, product codes
+      only, positive price, sales with positive quantity and cancellations with negative
+      quantity. Cancellations are kept (used by features at their own date).
+    columns:
+      - name: customer_id
+        data_tests: [not_null]
+      - name: invoice
+        data_tests: [not_null]
+      - name: invoice_day
+        data_tests: [not_null]
+      - name: line_amount
+        description: quantity x price, in GBP (negative for cancellations).
