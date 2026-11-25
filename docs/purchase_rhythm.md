@@ -38,17 +38,38 @@ Averaged over the same 10 monthly cutoffs for every N (2010-06-01 to 2011-03-01)
 | 180 | A: bought in the last 365 d | 3,645 | 38% | 42% | 63% | 29% | 15% |
 | 180 | B: bought in the last N d | 3,067 | 32% | 38% | 62% | 27% | 17% |
 
-## Time-based validation budget (population B)
+## Time-based validation budget
 
-Test cutoff = latest month start whose label window ends within the data. A train cutoff is kept only if its label window ends before the test cutoff (no overlap between training labels and the test period). `train covers test season` = a train cutoff exactly one year before the test one.
+Three disjoint roles. Test = latest month start whose label window ends within the data. Validation = latest month start whose label window ends before the test cutoff (tuning: early stopping, calibration, thresholds). Train = month starts whose label window ends before the validation cutoff. `train covers test season` = a train cutoff exactly one year before the test one.
 
-| N | first cutoff | test cutoff | train cutoffs | train covers test season | churn rate at test cutoff |
+| N | first cutoff | test cutoff | validation cutoff | train cutoffs | train covers test season |
 |---|---|---|---|---|---|
-| 60 | 2010-12-01 (12 months of history) | 2011-10-01 | 9 | no | 39% |
-| 60 | 2010-06-01 (6 months of history) | 2011-10-01 | 15 | yes | 39% |
-| 90 | 2010-12-01 (12 months of history) | 2011-09-01 | 7 | no | 32% |
-| 90 | 2010-06-01 (6 months of history) | 2011-09-01 | 13 | yes | 32% |
-| 120 | 2010-12-01 (12 months of history) | 2011-08-01 | 5 | no | 31% |
-| 120 | 2010-06-01 (6 months of history) | 2011-08-01 | 11 | yes | 31% |
-| 180 | 2010-12-01 (12 months of history) | 2011-06-01 | 1 | no | 30% |
-| 180 | 2010-06-01 (6 months of history) | 2011-06-01 | 7 | yes | 30% |
+| 60 | 2010-12-01 (12 months of history) | 2011-10-01 | 2011-08-01 | 7 | no |
+| 60 | 2010-06-01 (6 months of history) | 2011-10-01 | 2011-08-01 | 13 | yes |
+| 90 | 2010-12-01 (12 months of history) | 2011-09-01 | 2011-06-01 | 4 | no |
+| 90 | 2010-06-01 (6 months of history) | 2011-09-01 | 2011-06-01 | 10 | yes |
+| 120 | 2010-12-01 (12 months of history) | 2011-08-01 | 2011-04-01 | 1 | no |
+| 120 | 2010-06-01 (6 months of history) | 2011-08-01 | 2011-04-01 | 7 | yes |
+| 180 | 2010-12-01 (12 months of history) | 2011-06-01 | 2010-12-01 | 0 | no |
+| 180 | 2010-06-01 (6 months of history) | 2011-06-01 | 2010-12-01 | 1 | yes |
+
+## Seasonality (N = 90, population B, training-period cutoffs only)
+
+Label windows of these cutoffs end before the earliest candidate test cutoff.
+
+| cutoff | active | churn rate |
+|---|---|---|
+| 2010-06-01 | 2,017 | 44% |
+| 2010-07-01 | 2,016 | 43% |
+| 2010-08-01 | 1,996 | 36% |
+| 2010-09-01 | 1,928 | 31% |
+| 2010-10-01 | 2,026 | 37% |
+| 2010-11-01 | 2,486 | 46% |
+| 2010-12-01 | 2,866 | 58% |
+| 2011-01-01 | 2,645 | 58% |
+| 2011-02-01 | 2,181 | 53% |
+| 2011-03-01 | 1,680 | 43% |
+
+## Known limitation
+
+Gap percentiles and the horizon comparison use the whole period, including the months that later serve as test windows. They only describe purchase behaviour to choose N and the population; no model, threshold or feature is selected on them.
