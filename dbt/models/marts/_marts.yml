@@ -22,8 +22,21 @@ models:
       - unique:
           column_name: "concat(customer_id, '|', cutoff_date)"
 
+  - name: customer_value
+    description: >
+      Value of keeping a customer (D-021): net revenue over the 90 days before the cutoff,
+      after product and Manual cancellations, floored at 0. Not a model feature.
+    data_tests:
+      - unique:
+          column_name: "concat(customer_id, '|', cutoff_date)"
+    columns:
+      - name: net_sales_90d
+        data_tests: [not_null]
+
   - name: churn_dataset
-    description: customer_features joined with churn_labels, one row per customer and cutoff.
+    description: >
+      customer_features joined with churn_labels and the customer value, one row per
+      customer and cutoff. net_sales_90d is for the gain curve, not a model feature.
     data_tests:
       - unique:
           column_name: "concat(customer_id, '|', cutoff_date)"
