@@ -1,0 +1,26 @@
+version: 2
+
+models:
+  - name: int_purchase_days
+    description: One row per customer and day with at least one product sale.
+    data_tests:
+      - unique:
+          column_name: "concat(customer_id, '|', purchase_day)"
+
+  - name: int_cutoffs
+    description: Monthly cutoffs with their role (train, validation, test) and the scoring date.
+    columns:
+      - name: cutoff_date
+        data_tests: [unique, not_null]
+      - name: split
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["train", "validation", "test", "score"]
+
+  - name: int_customer_cutoffs
+    description: Customers scored at each cutoff (purchase in the N days before it).
+    data_tests:
+      - unique:
+          column_name: "concat(customer_id, '|', cutoff_date)"

@@ -1,0 +1,8 @@
+churn_retention:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      # Set by churn.transform; relative default for a plain `dbt` call from the repo root.
+      path: "{{ env_var('CHURN_WAREHOUSE', 'data/warehouse.duckdb') }}"
+      threads: 4

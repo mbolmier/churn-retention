@@ -1,0 +1,29 @@
+name: churn_retention
+version: "1.0.0"
+config-version: 2
+profile: churn_retention
+
+model-paths: ["models"]
+test-paths: ["tests"]
+macro-paths: ["macros"]
+target-path: target
+clean-targets: [target, dbt_packages]
+
+# Churn definition and observation period (see docs/decisions.md, D-010 and D-011).
+vars:
+  churn_horizon_days: 90          # label: no purchase in the N days after the cutoff
+  first_cutoff: "2010-06-01"      # first monthly cutoff (6 months of history before it)
+  data_end_date: "2011-12-09"     # last day of observed transactions (inclusive)
+  product_code_regex: "^[0-9]{5}[A-Za-z]*$"
+
+models:
+  churn_retention:
+    staging:
+      +schema: staging
+      +materialized: table
+    intermediate:
+      +schema: intermediate
+      +materialized: table
+    marts:
+      +schema: marts
+      +materialized: table

@@ -68,3 +68,36 @@ Chaque décision : ce qu'on a choisi, les alternatives écartées, pourquoi. Les
 - **Décision.** Coupures au 1er de chaque mois à partir du 2010-06-01. Test : la dernière coupure dont la fenêtre de 90 jours tient dans les données (2011-09-01). Validation : la dernière coupure dont la fenêtre se termine avant le test (2011-06-01). Entraînement : les coupures dont la fenêtre se termine avant la validation (10 coupures, de 2010-06-01 à 2011-03-01). Les coupures intermédiaires, dont la fenêtre chevaucherait la suivante, sont écartées.
 - **Alternatives.** Partir de 2010-12-01 (un an d'historique, mais 4 coupures d'entraînement et aucune avant Noël). Pas de coupure de validation. Validation croisée aléatoire ou groupée par client.
 - **Pourquoi.** Le churn est très saisonnier (31 % en septembre 2010 contre 58 % en décembre, coupures d'entraînement uniquement) : l'entraînement doit contenir la saison du test, ce qu'offre le départ en juin 2010. La validation sert à régler l'arrêt anticipé, la calibration et les seuils sans jamais toucher au test. Avec des fenêtres qui se chevauchent, toute validation aléatoire laisserait le modèle voir des achats qui font le label d'un autre exemple. Contrepartie : les premières coupures n'ont que six mois d'historique, donc les features utilisent des fenêtres de 180 jours au plus.
+
+## D-012 — Règles de nettoyage (modèle `stg_transactions`)
+
+- **Décision.** À partir des 1 067 371 lignes brutes, on applique, dans l'ordre :
+  - suppression des copies exactes : la période en double entre les deux feuilles (22 523 lignes) et les répétitions dans une même feuille (11 812) ;
+  - lignes sans Customer ID retirées ;
+  - factures d'ajustement « A » retirées ;
+  - codes non-produits retirés (POST, M, frais bancaires…) ;
+  - prix nuls ou négatifs retirés ;
+  - quantité cohérente avec le type de facture : positive pour une vente, négative pour une annulation.
+
+  Il reste 794 163 lignes, dont 17 586 lignes d'annulation conservées.
+- **Alternatives.** Garder les doublons internes à une feuille (ce pourraient être de vraies lignes répétées) ; supprimer les annulations ; garder les frais de port dans le CA.
+- **Pourquoi.** Chaque règle s'applique ligne par ligne, sans calcul sur l'historique d'un client, donc aucune ne fait entrer d'information future. Le churn se définit par client : une ligne sans client est inutilisable (c'est 15 % du CA, une limite du projet). Les doublons internes ne représentent que 1,1 % des lignes et ressemblent à des doubles exports, donc on les supprime. Les annulations sont gardées pour les features (taux d'annulation), à leur propre date. Les frais et ajustements ne disent rien du comportement d'achat.
+
+## D-013 — Pipeline dbt en couches, features et labels séparés, test « voyage dans le temps »
+
+- **Décision.** Le pipeline dbt est organisé en trois couches :
+  - `staging` : `stg_transactions`, le nettoyage ;
+  - `intermediate` : `int_purchase_days` (jours d'achat), `int_cutoffs` (coupures et rôles), `int_customer_cutoffs` (population) ;
+  - `marts` : `customer_features`, `churn_labels` et `churn_dataset` (la jointure des deux, seule table lue par l'entraînement).
+
+  Les coupures sont paramétrées par des variables dbt : N, première coupure, fin des données. Une coupure « score » au 2011-12-10, sans label, fait passer la démo par le même pipeline que l'entraînement. Les features utilisent des fenêtres de 30, 90 et 180 jours :
+  - récence, ancienneté et nombre de jours d'achat ;
+  - factures, chiffre d'affaires, panier moyen et produits distincts ;
+  - annulations ;
+  - écart moyen entre achats et ratio de retard (récence / écart moyen) ;
+  - pays et mois de la coupure.
+- **Alternatives.** Features en pandas ; une seule requête pour les features et le label ; coupures déduites des données.
+- **Pourquoi.**
+  - **Séparation features / labels.** `customer_features` ne lit que les transactions d'avant la coupure (une seule ligne de jointure le garantit) ; `churn_labels` ne lit que la fenêtre qui suit. La séparation est visible dans le code.
+  - **Tests dbt.** Ils vérifient l'unicité, les rôles des coupures, l'absence d'achat postérieur à la coupure dans les features et des labels présents partout sauf au score.
+  - **Tests pytest sur données synthétiques.** Ils vérifient que le SQL reproduit exactement l'analyse pandas de l'étape 3, et sur les données réelles les 12 coupures concordent. Le test « voyage dans le temps » recalcule les features d'une coupure sur des données coupées juste avant elle, et elles doivent être identiques. Les deux tests (le test dbt et le voyage dans le temps) ont été vérifiés en introduisant volontairement deux fuites : une feature qui voit les achats futurs, puis des annulations futures.
