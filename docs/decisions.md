@@ -32,3 +32,27 @@ Chaque décision : ce qu'on a choisi, les alternatives écartées, pourquoi. Les
 - **Décision.** Chaque étape du plan est développée sur sa propre branche, ouverte en PR, relue puis fusionnée dans `main`.
 - **Alternatives.** Commits directs sur `main`.
 - **Pourquoi.** La CI valide chaque étape avant fusion, chaque diff est relu avant d'entrer dans `main`, et l'historique GitHub montre une démarche par étapes.
+
+## D-006 — Ingestion « ELT » : aucune ligne filtrée avant dbt
+
+- **Décision.** L'ingestion télécharge le zip s'il manque, lit les deux feuilles, renomme les colonnes et fixe les types. Elle ne supprime ni ne corrige aucune ligne. Tout le nettoyage se fera en SQL dans dbt (étape 4).
+- **Alternatives.** Nettoyer directement en pandas pendant l'ingestion (approche « ETL »).
+- **Pourquoi.** Les données brutes restent intactes : l'audit mesure ce qui a vraiment été publié, et chaque règle de nettoyage est écrite une seule fois, en SQL versionné et testé. Si une règle change, on relance dbt sans relire l'Excel.
+
+## D-007 — Cache Parquet, puis table brute `raw.online_retail` dans DuckDB
+
+- **Décision.** Le xlsx (≈ 33 s de lecture) n'est lu qu'une fois et mis en cache dans `data/interim/online_retail_ii.parquet` (11 Mo). DuckDB recrée ensuite la table `raw.online_retail` depuis ce fichier, en moins d'une seconde. `--rebuild` force la relecture de l'Excel. Le téléchargement passe par un fichier temporaire, renommé seulement si c'est bien un zip.
+- **Alternatives.** Relire l'Excel à chaque fois ; lire l'Excel directement avec l'extension Excel de DuckDB ; une base serveur (PostgreSQL).
+- **Pourquoi.** Parquet est colonnaire, typé et compressé : c'est le format d'échange standard en data. DuckDB est un moteur SQL analytique sans serveur, dans un simple fichier, ce qui suffit largement pour un million de lignes. Lire l'Excel avec pandas permet de forcer les types colonne par colonne ; l'inférence automatique de DuckDB aurait été risquée sur des colonnes mixtes.
+
+## D-008 — Types et traçabilité des lignes
+
+- **Décision.** `invoice` et `stock_code` sont stockés en texte, `customer_id` en entier qui accepte les valeurs manquantes, `invoice_date` en timestamp. Chaque ligne garde `source_sheet` et `source_row`, son numéro de ligne dans l'Excel.
+- **Alternatives.** Laisser pandas deviner les types.
+- **Pourquoi.** Les factures et les codes mélangent chiffres et lettres (`C489449`, `85123A`). Deviné en nombre, `489434` deviendrait `489434.0` et le préfixe `C` des annulations casserait la colonne. Les deux colonnes de traçabilité permettent de remonter n'importe quelle ligne jusqu'au fichier, et de prouver que la période en double entre les deux feuilles est une copie exacte.
+
+## D-009 — Audit de qualité écrit en code, rapport versionné
+
+- **Décision.** `uv run python -m churn.audit` exécute des contrôles SQL (doublons, chevauchement des feuilles, valeurs manquantes, annulations, codes non-produits, anomalies de prix et de quantité) et écrit `docs/data_audit.md`. Chaque contrôle est testé sur un mini fichier synthétique où chaque piège apparaît une fois.
+- **Alternatives.** Un notebook d'exploration.
+- **Pourquoi.** Le rapport se régénère en une commande, et ses chiffres justifient chaque règle de nettoyage de l'étape 4. Un notebook ne se teste pas et vieillit dès que les données changent.
