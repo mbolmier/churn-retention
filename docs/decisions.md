@@ -155,6 +155,10 @@ Chaque décision : ce qu'on a choisi, les alternatives écartées, pourquoi. Les
   - règle RFM : 0,672.
 
   Selon la règle fixée d'avance, le modèle final est le LightGBM avec `cutoff_month` (log loss de validation 0,551 contre 0,556 sans le mois). Calibration de Platt : a = 1,08, b = 0,15 (presque l'identité). Seuil F1 : 0,37. L'écart avec la logistique est de l'ordre du bruit sur 1 957 lignes, et il est flatté parce que l'arrêt anticipé a vu la validation : c'est le test qui dira si LightGBM apporte quelque chose.
+- **Résultat sur le test, et ce qu'on n'en fait pas.**
+  - LightGBM avec le mois fait 0,554 de PR-AUC, la logistique 0,545 (écart +0,009, intervalle bootstrap à 95 % [−0,009 ; +0,025]) et la règle RFM 0,506 (écart +0,048 [+0,015 ; +0,079]). LightGBM n'est pas meilleur que la logistique de façon démontrable ; les deux battent la règle RFM.
+  - Le LightGBM sans le mois fait 0,559, un écart de l'ordre du bruit. On ne change pas de modèle pour autant : choisir d'après le test, ce serait régler sur le test. Le mois améliore surtout la calibration (score de Brier 0,181 contre 0,196 ; churn prédit 32,9 % pour 31,9 % observé).
+  - La relecture anti-fuite a noté que `churn.train` avait tourné deux fois avant le rapport. Les modèles, les choix et les chiffres étaient identiques (graines fixes) et rien n'a été réglé entre les deux.
 
 ## D-018 — Évaluation sur le test et suivi des essais avec MLflow
 
