@@ -165,3 +165,13 @@ Chaque décision : ce qu'on a choisi, les alternatives écartées, pourquoi. Les
   - **Sorties.** `uv run python -m churn.train` régénère `docs/model_report.md` et enregistre le modèle dans `data/models/`.
 - **Alternatives.** L'accuracy ou la ROC-AUC seule ; un suivi des essais dans un tableur ; un serveur MLflow.
 - **Pourquoi.** Avec 32 % de churn au test, la PR-AUC mesure directement la qualité de la liste de clients à relancer, là où la ROC-AUC reste flatteuse. La précision sur le top 10 % correspond à une campagne de taille fixe. La calibration compte parce que l'étape 6 multipliera des probabilités par des montants. Les segments montrent si le modèle sait quelque chose des nouveaux clients, sur qui l'historique est mince. MLflow garde la trace de chaque essai, ce qui évite de choisir de mémoire le « meilleur » résultat.
+
+## D-019 — Explications SHAP : globales et par client, effet de saison mis à part
+
+- **Décision.**
+  - **Méthode.** On explique le modèle final avec SHAP (`TreeExplainer`, exact pour les arbres), dans l'échelle du score brut (log-odds), avant la calibration. Les contributions d'un client s'y additionnent exactement : valeur de base + somme des contributions = score du client. La calibration de Platt ne fait que multiplier ce score par a = 1,08 puis ajouter b, donc l'ordre et le sens des contributions restent les mêmes.
+  - **Vue globale.** Sur la coupure de test : importance (moyenne des |contributions|) et nuage de points qui montre dans quel sens chaque feature pousse le risque. SHAP n'utilise que les features, jamais le label : l'expliquer sur le test ne règle rien.
+  - **Vue par client.** Les 3 facteurs qui augmentent le plus le risque et les 3 qui le réduisent le plus, avec la valeur de la feature.
+  - **Effet de saison.** La contribution de `cutoff_month` est sortie de cette liste et affichée comme « effet de saison », commun à toute la coupure.
+- **Alternatives.** L'importance native de LightGBM (nombre de découpes ou gain, sans sens ni lecture par client) ; l'importance par permutation (globale seulement) ; LIME (approximation locale, instable d'un essai à l'autre) ; expliquer les probabilités calibrées (les contributions ne s'additionnent plus).
+- **Pourquoi.** SHAP donne la même lecture globale et individuelle, avec un sens (le facteur pousse vers le départ ou vers la fidélité), ce dont l'étape 7 a besoin pour proposer une action. Dans une coupure, `cutoff_month` vaut la même chose pour tous les clients : c'est la feature la plus « importante » au test (moyenne |SHAP| 0,59), mais elle dit seulement « septembre est un mois calme ». Ce n'est pas un levier commercial, donc on ne la présente pas comme une raison propre au client.
