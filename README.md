@@ -17,6 +17,8 @@ uv sync                                  # Python 3.12 et dépendances
 uv run python -m churn.ingest            # zip UCI -> Parquet -> DuckDB
 uv run python -m churn.transform         # dbt : nettoyage, coupures, features, labels
 uv run python -m churn.train             # modèles, rapport docs/model_report.md
+uv run python -m churn.explain           # SHAP, rapport docs/explanations.md
+uv run python -m churn.gain              # courbe de gain, rapport docs/gain_curve.md
 uv run mlflow ui --backend-store-uri sqlite:///mlflow.db   # suivi des essais
 ```
 
