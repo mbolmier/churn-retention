@@ -10,6 +10,18 @@ Prédire quels clients d'un e-commerçant vont arrêter d'acheter, expliquer pou
 
 [Online Retail II](https://archive.ics.uci.edu/dataset/502/online+retail+ii) (Daqing Chen, UCI Machine Learning Repository), sous licence [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Les données ne sont pas versionnées : le script d'ingestion (à venir) les téléchargera.
 
+## Lancer le projet
+
+```bash
+uv sync                                  # Python 3.12 et dépendances
+uv run python -m churn.ingest            # zip UCI -> Parquet -> DuckDB
+uv run python -m churn.transform         # dbt : nettoyage, coupures, features, labels
+uv run python -m churn.train             # modèles, rapport docs/model_report.md
+uv run mlflow ui --backend-store-uri sqlite:///mlflow.db   # suivi des essais
+```
+
+Sur macOS, LightGBM a besoin d'OpenMP : `brew install libomp`.
+
 ## Licence
 
 Code sous licence MIT (voir [LICENSE](LICENSE)).
