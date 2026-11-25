@@ -31,7 +31,9 @@ their order). SHAP uses the features only, never the label.
 | is_one_time_buyer | single purchase day in 180 days | 0.000 | 0% |
 
 The month of the cutoff ranks high but is the same for every customer of a cutoff: it
-shifts the whole cutoff (September is a quiet month), it does not rank customers.
+shifts the whole cutoff, it does not rank customers. Its effect is negative here because
+the 90 days after a September cutoff are the pre-Christmas peak (September to November),
+when almost every active wholesaler buys again: the lowest churn of all cutoffs.
 In the beeswarm, gray points are missing values: the average gap and the overdue ratio
 do not exist for customers with a single purchase day.
 
