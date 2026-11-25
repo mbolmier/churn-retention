@@ -78,21 +78,27 @@ def monthly_cutoffs(first: pd.Timestamp, last: pd.Timestamp) -> list[pd.Timestam
 class CutoffBudget:
     horizon: int
     test_cutoff: pd.Timestamp
+    validation_cutoff: pd.Timestamp | None
     train_cutoffs: list[pd.Timestamp]
 
 
 def cutoff_budget(horizon: int, last_day: pd.Timestamp, first_cutoff: pd.Timestamp) -> CutoffBudget:
-    """Monthly cutoffs available for time-based validation with horizon N.
+    """Monthly cutoffs split into three roles for time-based validation with horizon N.
 
-    The test cutoff is the latest month start whose label window ends within the
-    data. A train cutoff is valid only if its label window ends before the test
-    cutoff, otherwise training labels would overlap the test period.
+    - test: latest month start whose label window [cutoff, cutoff + N) ends within the data;
+    - validation: latest month start whose label window ends before the test cutoff. It is
+      used to tune early stopping, calibration and thresholds, never the test cutoff;
+    - train: month starts whose label window ends before the validation cutoff.
+    A window may end exactly on the next role's cutoff because its end is excluded.
     """
-    window_end_limit = last_day + pd.Timedelta(days=1)  # label window is [cutoff, cutoff + N)
-    candidates = monthly_cutoffs(first_cutoff, window_end_limit - pd.Timedelta(days=horizon))
+    n = pd.Timedelta(days=horizon)
+    window_end_limit = last_day + pd.Timedelta(days=1)
+    candidates = monthly_cutoffs(first_cutoff, window_end_limit - n)
     test_cutoff = candidates[-1]
-    train = [c for c in candidates if c + pd.Timedelta(days=horizon) <= test_cutoff]
-    return CutoffBudget(horizon, test_cutoff, train)
+    before_test = [c for c in candidates if c + n <= test_cutoff]
+    validation = before_test[-1] if before_test else None
+    train = [c for c in before_test if validation is not None and c + n <= validation]
+    return CutoffBudget(horizon, test_cutoff, validation, train)
 
 
 def label_stats(
@@ -166,24 +172,48 @@ def horizon_comparison(days: pd.DataFrame, horizons=CANDIDATE_HORIZONS) -> pd.Da
 
 
 def validation_budget(days: pd.DataFrame, horizons=CANDIDATE_HORIZONS) -> pd.DataFrame:
-    """Cutoffs left for time-based validation, per horizon and first cutoff (population B)."""
+    """Cutoffs available per horizon and first cutoff (train / validation / test)."""
     last_day = days["day"].max()
     rows = []
     for n in horizons:
         for label, first in FIRST_CUTOFF_OPTIONS.items():
             budget = cutoff_budget(n, last_day, first)
             same_season = budget.test_cutoff - pd.DateOffset(years=1) in budget.train_cutoffs
-            test = label_stats(days, budget.test_cutoff, n, lookback_days=n)
+            validation = budget.validation_cutoff
             rows.append(
                 {
                     "N": n,
                     "first cutoff": label,
-                    "test cutoff": budget.test_cutoff.strftime("%Y-%m-%d"),
+                    "test cutoff": f"{budget.test_cutoff:%Y-%m-%d}",
+                    "validation cutoff": f"{validation:%Y-%m-%d}" if validation else "none",
                     "train cutoffs": len(budget.train_cutoffs),
                     "train covers test season": "yes" if same_season else "no",
-                    "churn rate at test cutoff": f"{test['churn_rate']:.0%}",
                 }
             )
+    return pd.DataFrame(rows)
+
+
+def seasonality(days: pd.DataFrame, horizon: int = 90) -> pd.DataFrame:
+    """Churn rate (population B) per monthly cutoff, on training-period cutoffs only.
+
+    Cutoffs stop where their label window would reach the earliest candidate test
+    cutoff (2011-06-01), so this table never shows a test label.
+    """
+    earliest_test = min(
+        cutoff_budget(n, days["day"].max(), COMPARISON_START).test_cutoff
+        for n in CANDIDATE_HORIZONS
+    )
+    last = earliest_test - pd.Timedelta(days=horizon)
+    rows = []
+    for cutoff in monthly_cutoffs(COMPARISON_START, last):
+        stats = label_stats(days, cutoff, horizon, lookback_days=horizon)
+        rows.append(
+            {
+                "cutoff": f"{cutoff:%Y-%m-%d}",
+                "active": stats["active"],
+                "churn rate": f"{stats['churn_rate']:.0%}",
+            }
+        )
     return pd.DataFrame(rows)
 
 
@@ -279,14 +309,28 @@ def render_report(days: pd.DataFrame) -> str:
             "",
             to_markdown(horizon_comparison(days)),
             "",
-            "## Time-based validation budget (population B)",
+            "## Time-based validation budget",
             "",
-            "Test cutoff = latest month start whose label window ends within the data. "
-            "A train cutoff is kept only if its label window ends before the test cutoff "
-            "(no overlap between training labels and the test period). "
+            "Three disjoint roles. Test = latest month start whose label window ends within "
+            "the data. Validation = latest month start whose label window ends before the "
+            "test cutoff (tuning: early stopping, calibration, thresholds). Train = month "
+            "starts whose label window ends before the validation cutoff. "
             "`train covers test season` = a train cutoff exactly one year before the test one.",
             "",
             to_markdown(validation_budget(days)),
+            "",
+            "## Seasonality (N = 90, population B, training-period cutoffs only)",
+            "",
+            "Label windows of these cutoffs end before the earliest candidate test cutoff.",
+            "",
+            to_markdown(seasonality(days)),
+            "",
+            "## Known limitation",
+            "",
+            "Gap percentiles and the horizon comparison use the whole period, including the "
+            "months that later serve as test windows. They only describe purchase behaviour "
+            "to choose N and the population; no model, threshold or feature is selected on "
+            "them.",
             "",
         ]
     )

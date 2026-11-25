@@ -29,25 +29,39 @@ def test_inter_purchase_gaps_are_per_customer() -> None:
 
 
 @pytest.mark.parametrize(
-    ("horizon", "first_cutoff", "test_cutoff", "n_train"),
+    ("horizon", "first_cutoff", "test_cutoff", "validation_cutoff", "n_train"),
     [
-        (90, "2010-12-01", "2011-09-01", 7),
-        (90, "2010-06-01", "2011-09-01", 13),
-        (180, "2010-12-01", "2011-06-01", 1),
+        (90, "2010-12-01", "2011-09-01", "2011-06-01", 4),
+        (90, "2010-06-01", "2011-09-01", "2011-06-01", 10),
+        (120, "2010-06-01", "2011-08-01", "2011-04-01", 7),
+        (180, "2010-12-01", "2011-06-01", "2010-12-01", 0),
     ],
 )
-def test_cutoff_budget(horizon: int, first_cutoff: str, test_cutoff: str, n_train: int) -> None:
+def test_cutoff_budget(
+    horizon: int, first_cutoff: str, test_cutoff: str, validation_cutoff: str, n_train: int
+) -> None:
     budget = eda.cutoff_budget(horizon, ts("2011-12-09"), ts(first_cutoff))
     assert budget.test_cutoff == ts(test_cutoff)
+    assert budget.validation_cutoff == ts(validation_cutoff)
     assert len(budget.train_cutoffs) == n_train
 
 
-def test_cutoff_budget_train_labels_never_overlap_test_period() -> None:
+def test_cutoff_budget_label_windows_never_overlap_the_next_role() -> None:
+    n = pd.Timedelta(days=90)
     budget = eda.cutoff_budget(90, ts("2011-12-09"), ts("2010-06-01"))
     for cutoff in budget.train_cutoffs:
-        assert cutoff + pd.Timedelta(days=90) <= budget.test_cutoff
-    # The test label window itself must end within the data.
-    assert budget.test_cutoff + pd.Timedelta(days=90) <= ts("2011-12-10")
+        assert cutoff + n <= budget.validation_cutoff
+    assert budget.validation_cutoff + n <= budget.test_cutoff
+    # The test label window itself must end within the data (last day 2011-12-09 included).
+    assert budget.test_cutoff + n <= ts("2011-12-10")
+
+
+def test_cutoff_budget_allows_a_window_ending_exactly_on_the_next_cutoff() -> None:
+    # 2011-06-01 + 92 days = 2011-09-01: the window [06-01, 09-01) excludes 09-01, so no overlap.
+    budget = eda.cutoff_budget(92, ts("2011-12-09"), ts("2011-06-01"))
+    assert budget.test_cutoff == ts("2011-09-01")
+    assert budget.validation_cutoff == ts("2011-06-01")
+    assert budget.train_cutoffs == []
 
 
 def test_label_stats_on_a_known_scenario() -> None:
@@ -77,3 +91,20 @@ def test_label_stats_never_looks_at_purchases_on_or_after_cutoff_for_activity() 
     # Customer 1 only buys on the cutoff day itself: they must not count as active.
     days = make_days([(1, "2011-01-01")])
     assert eda.label_stats(days, ts("2011-01-01"), horizon=30, lookback_days=365)["active"] == 0
+
+
+@pytest.mark.parametrize(
+    ("purchase_day", "churned"),
+    [("2011-01-30", False), ("2011-01-31", True)],  # cutoff + 29 days vs cutoff + 30 days
+)
+def test_label_window_excludes_its_end(purchase_day: str, churned: bool) -> None:
+    days = make_days([(1, "2010-12-15"), (1, purchase_day)])
+    stats = eda.label_stats(days, ts("2011-01-01"), horizon=30, lookback_days=365)
+    assert stats["churn_rate"] == (1.0 if churned else 0.0)
+
+
+def test_seasonality_never_reaches_a_test_label_window() -> None:
+    days = make_days([(1, "2010-01-01"), (1, "2011-12-09")])
+    cutoffs = pd.to_datetime(eda.seasonality(days)["cutoff"])
+    # Earliest candidate test cutoff is 2011-06-01 (N = 180).
+    assert (cutoffs + pd.Timedelta(days=90) <= ts("2011-06-01")).all()
