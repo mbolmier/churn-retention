@@ -180,3 +180,22 @@ def test_gain_report_refuses_to_run_without_hypotheses(monkeypatch):
     monkeypatch.setattr(gain, "SCENARIOS", {})
     with pytest.raises(RuntimeError, match="hypotheses"):
         gain.run(df=pd.DataFrame())
+
+
+def test_targeting_does_not_depend_on_the_labels():
+    """Who is called, and in which order, comes from p and value only; y only scores it."""
+    rng = np.random.default_rng(3)
+    proba, value = rng.random(500), rng.lognormal(6, 1, 500)
+    y = (rng.random(500) < proba).astype(int)
+    shuffled = rng.permutation(y)
+    a = CALL_ONLY
+    for labels in (y, shuffled, 1 - y):
+        out = campaign_summary(labels, proba, value, a)
+        assert out["contacted"] == int((expected_gain(proba, value, a) > 0).sum())
+        assert out["contact_cost"] == out["contacted"] * a.cost_per_contact
+    curve, curve_shuffled = (
+        gain_curve(labels, expected_gain(proba, value, a), value, a) for labels in (y, shuffled)
+    )
+    assert curve["contacted"].equals(curve_shuffled["contacted"])
+    assert curve["contact_cost"].equals(curve_shuffled["contact_cost"])
+    assert not curve["protected_revenue"].equals(curve_shuffled["protected_revenue"])
