@@ -187,9 +187,29 @@ Chaque décision : ce qu'on a choisi, les alternatives écartées, pourquoi. Les
     - s'il serait vraiment parti, l'action le retient avec une probabilité **s** et protège sa **valeur** ;
     - qu'il parte ou non, l'appel coûte **c**.
   - **Calcul.** CA protégé = s × valeur, sommé sur les clients contactés partis. Gain net = marge **m** × CA protégé − c × nombre de clients contactés.
-  - **Valeur d'un client retenu.** Son CA des 90 jours avant la coupure, pris comme estimation du trimestre suivant. Il est connu à la coupure.
+  - **Valeur d'un client retenu.** Son CA des 90 jours avant la coupure, pris comme estimation du trimestre suivant. Il est connu à la coupure. Corrigé par D-021 : c'est désormais le CA net de toutes les annulations, lignes « Manual » comprises.
   - **Hypothèses retenues par Martin** (scénario central, appel seul, sans remise) : s = 20 %, c = 20 £, m = 30 %. Sensibilité : un scénario prudent (10 %, 30 £, 25 %) et un optimiste (30 %, 10 £, 40 %).
   - **Règle de ciblage.** On contacte un client si son gain espéré est positif : p × s × m × valeur > c, avec p la probabilité calibrée. Les clients sont classés par ce gain espéré. La courbe par probabilité seule et le ciblage au hasard sont tracés pour comparaison.
 - **Alternatives.** Une remise de 5 % sur la commande suivante, accordée aussi aux clients qui seraient restés (option B, écartée par Martin). La valeur comme CA réel du trimestre suivant (inconnue au moment de décider, et nulle pour les partants). Un ciblage à taille fixe (top 10 %). Un seuil choisi au maximum de la courbe du test.
 - **Pourquoi.** Un appel commercial est l'action la plus simple à défendre en B2B, et son coût est clair. La règle du gain espéré découle des hypothèses : elle ne se règle pas sur le test, contrairement à un seuil choisi au sommet de la courbe observée. Elle utilise la probabilité calibrée, d'où l'intérêt de la calibration (D-017). Classer par gain espéré plutôt que par probabilité seule fait passer d'abord les gros clients à risque, ce que la courbe permet de vérifier.
 - **Limites assumées.** Le taux de succès est une hypothèse, pas une mesure : seule une campagne avec un groupe témoin le mesurerait. La valeur du trimestre précédent surestime celle des clients qui ralentissaient déjà. Le gain est simulé sur une seule coupure, celle de septembre, où le churn est le plus bas de l'année (le trimestre qui suit est le pic d'avant Noël), alors que la valeur vient d'un trimestre creux (juin à août) : une autre saison donnerait d'autres chiffres.
+
+## D-021 — Valeur d'un client retenu : CA net des 90 jours, annulations « Manual » comprises (choix de Martin, problème trouvé sur le test)
+
+- **Décision.**
+  - **Nouvelle définition.** La valeur d'un client retenu dans la courbe de gain (D-020) devient son **CA net des 90 jours avant la coupure** : ventes de produits, moins les annulations de produits, moins les lignes d'annulation « Manual » (code `M` sur une facture `C`), le tout daté dans la même fenêtre. Une valeur négative est ramenée à 0.
+  - **Où elle est calculée.** Dans dbt :
+    - `stg_manual_cancellations` isole les lignes « Manual », avec la même règle de copies exactes que `stg_transactions` ;
+    - `customer_value` calcule la valeur par (client, coupure) ;
+    - `churn_dataset` la porte dans la colonne `net_sales_90d`.
+  - **Ce n'est pas une feature.** La colonne n'est pas dans la liste blanche et figure dans `NOT_FEATURES`. Le modèle, ses features et les chiffres de l'étape 5 ne changent pas.
+- **Comment on l'a trouvé.** C'est la relecture anti-fuite de l'étape 6, en regardant **le test**.
+  - Le client 15098 commande 60 paniers à 649,50 £ (38 970 £) le 2011-06-10, puis une ligne « Manual » annule ce montant trois minutes plus tard.
+  - Le nettoyage (D-012) retire les lignes `M` comme non-produits, et `sales_90d` est compté avant annulations. La commande restait donc, l'annulation disparaissait. Sa valeur était 39 916,50 £ pour un CA réel de 649,50 £, et il faisait 2 375 £ des 3 304 £ de gain du scénario central.
+  - Ampleur : 397 lignes « Manual » d'annulation (229 clients, 337 k£), dont 27 clients au test.
+  - Ce n'est pas une fuite : tout se passe avant la coupure. La correction est une règle générale, appliquée de la même façon à toutes les coupures, et non un traitement de ce client ; aucun plafond n'a été fixé d'après le test. Les chiffres de gain publiés ensuite sont donc un second regard sur le test.
+- **Alternatives.**
+  - Corriger le nettoyage lui-même (les lignes « Manual » d'annulation deviennent des annulations dans les features), avec des montants de features nets. Il faudrait réentraîner, refaire la relecture et regarder le test une troisième fois. Moins de 1 % des lignes d'entraînement sont touchées (186 sur 21 841) ; à reconsidérer plus tard.
+  - Ne rien changer et documenter.
+  - Déduire aussi les remises (code `D`, 13,8 k£ sur 52 clients) et les autres ajustements : hors du choix de Martin, et faible.
+- **Pourquoi.** La valeur d'un client doit être ce qu'il a réellement payé : une commande annulée le jour même ne protège aucun chiffre d'affaires. Corriger seulement la valeur règle le chiffre faux de la courbe de gain sans toucher au modèle déjà relu et évalué.
