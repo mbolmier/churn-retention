@@ -54,13 +54,15 @@ FEATURE_SETS = {
     "behaviour+month": [*BEHAVIOUR_FEATURES, SEASON_FEATURE],
 }
 
-# Identifiers, dates, raw text and the label: never model inputs.
+# Identifiers, dates, raw text, the business value (gain curve, D-021) and the label:
+# never model inputs.
 NOT_FEATURES = (
     "customer_id",
     "cutoff_date",
     "split",
     "last_purchase_day",
     "last_country",
+    "net_sales_90d",
     LABEL,
 )
 

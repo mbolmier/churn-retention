@@ -2,8 +2,8 @@
 
 Simulation on the test cutoff, with outcomes known after the fact:
 - a targeted customer who would have churned is kept with probability ``success_rate``,
-  which protects their value (revenue of the 90 days before the cutoff, a proxy for the
-  next quarter, known at the cutoff);
+  which protects their value (net revenue of the 90 days before the cutoff, after every
+  cancellation, a proxy for the next quarter known at the cutoff: D-021);
 - every contact costs ``cost_per_contact``;
 - with a discount, every targeted customer who buys gets it, including those who would
   have stayed anyway.
@@ -35,7 +35,7 @@ log = logging.getLogger(__name__)
 
 REPORT_PATH = config.DOCS_DIR / "gain_curve.md"
 FIGURE_PATH = config.DOCS_DIR / "figures" / "gain_curve.png"
-VALUE_COLUMN = "sales_90d"
+VALUE_COLUMN = "net_sales_90d"  # D-021: net of product and Manual cancellations
 
 
 @dataclass(frozen=True)
@@ -236,9 +236,12 @@ customers, {test[LABEL].mean():.0%} churn), with the frozen final model.
 
 {to_markdown(hypotheses)}
 
-- **Value of a kept customer**: their revenue over the 90 days before the cutoff, used as a
-  proxy for the next quarter (median {value.median():,.0f} GBP, total
-  {value.sum():,.0f} GBP over all test customers).
+- **Value of a kept customer** (D-021): their net revenue over the 90 days before the
+  cutoff, after product cancellations and Manual cancellation lines, used as a proxy for
+  the next quarter (median {value.median():,.0f} GBP, total {value.sum():,.0f} GBP over all
+  test customers). A first version used gross revenue: one order of 38,970 GBP cancelled
+  the same day by a Manual line then made most of the gain. The fix was found while
+  looking at the test, so these numbers are a second look at it; the rule is general.
 - **Protected revenue** = success rate x value, summed over the targeted customers who did
   churn. **Net gain** = margin x protected revenue - contacts x cost - discounts.
 - **Targeting rule**: contact a customer when p x success rate x (margin - discount) x value
@@ -266,9 +269,9 @@ Targeting by churn probability alone, same sizes:
 - `predicted_churn` vs `observed_churn`: mean calibrated probability and actual churn
   rate among the contacted customers (calibration where it matters).
 - `net_gain_without_best_customer`: the same campaign without its single most profitable
-  customer. Revenue is very concentrated (a few wholesalers buy tens of thousands of GBP a
-  quarter), so one kept customer can make most of the gain: read the net gain as an order
-  of magnitude, not a forecast.
+  customer. Revenue is concentrated (a few wholesalers buy thousands of GBP a quarter), so
+  a handful of kept customers can make most of the gain: read the net gain as an order of
+  magnitude, not a forecast.
 - The rule also calls the largest accounts even at a low churn probability: a 20 GBP call
   is worth it when the account is worth tens of thousands.
 
