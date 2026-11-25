@@ -22,16 +22,27 @@ DBT_VARS = {
 ts = pd.Timestamp
 
 
-def line(invoice, customer, day, quantity=10, price=2.0, code="22222", sheet="A", row=0):
+def line(
+    invoice,
+    customer,
+    day,
+    quantity=10,
+    price=2.0,
+    code="22222",
+    country="United Kingdom",
+    sheet="A",
+    row=0,
+    hour=10,
+):
     return {
         "invoice": invoice,
         "stock_code": code,
         "description": "ITEM",
         "quantity": quantity,
-        "invoice_date": ts(day) + pd.Timedelta(hours=10),
+        "invoice_date": ts(day) + pd.Timedelta(hours=hour),
         "price": price,
         "customer_id": customer,
-        "country": "United Kingdom",
+        "country": country,
         "source_sheet": sheet,
         "source_row": row,
     }
@@ -39,26 +50,37 @@ def line(invoice, customer, day, quantity=10, price=2.0, code="22222", sheet="A"
 
 def raw_rows() -> list[dict]:
     rows = []
-    # Customer 1 buys every month (and on the last day of the data).
+    # Customer 1 buys every month (and on the last day of the data), two products and prices.
     for i, day in enumerate(
         ["2010-12-15", "2011-01-15", "2011-02-15", "2011-03-15", "2011-04-15", "2011-05-15"]
         + ["2011-06-15", "2011-06-30"]
     ):
-        rows.append(line(f"1{i:03d}", 1, day))
-    # Customer 2 stops after February: churned at the 2011-03-01 cutoff.
-    rows += [line("2001", 2, "2011-01-10"), line("2002", 2, "2011-02-20")]
+        code, price = ("85123A", 3.5) if i % 2 else ("22222", 2.0)
+        rows.append(line(f"1{i:03d}", 1, day, code=code, price=price))
+    # ...and cancels part of an order on a cutoff day, at midnight.
+    rows.append(line("C1100", 1, "2011-05-01", quantity=-2, hour=0))
+    # Customer 2 stops after February: churned at the 2011-03-01 cutoff. The purchase on
+    # 2011-03-31 = cutoff + N falls outside the label window [03-01, 03-31).
+    rows += [
+        line("2001", 2, "2011-01-10"),
+        line("2002", 2, "2011-02-20"),
+        line("2004", 2, "2011-03-31"),
+    ]
     # Customer 3 buys once, then cancels part of the order before the next cutoff.
     rows += [line("3001", 3, "2011-03-05"), line("C3002", 3, "2011-03-20", quantity=-4)]
-    # Customer 4: the cancellation of an April purchase happens after the 2011-05-01 cutoff.
+    # Customer 4: an April purchase is cancelled after the 2011-05-01 cutoff, and the
+    # next purchase comes from another country.
     rows += [
         line("4001", 4, "2011-04-10"),
         line("C4002", 4, "2011-05-15", quantity=-10),
-        line("4003", 4, "2011-05-20"),
+        line("4003", 4, "2011-05-20", country="France"),
     ]
+    # Customer 6 buys on a cutoff day, at midnight: it belongs to the label window only.
+    rows += [line("6001", 6, "2011-03-20"), line("6002", 6, "2011-04-01", hour=0)]
     # Noise that staging must remove.
     rows += [
-        line("1001", 1, "2011-01-15", row=1),  # exact copy in the same sheet
-        line("1002", 1, "2011-02-15", sheet="B"),  # copy in the other sheet
+        {**rows[1], "source_row": 1},  # exact copy in the same sheet
+        {**rows[2], "source_sheet": "B"},  # copy in the other sheet
         line("2003", 2, "2011-03-10", code="POST"),  # postage is not a purchase
         line("9001", None, "2011-03-10"),  # unknown customer
         line("A9002", 5, "2011-04-20", price=-100.0),  # bad-debt adjustment
@@ -101,9 +123,9 @@ def row(df: pd.DataFrame, customer: int, cutoff: str) -> pd.Series:
 
 def test_staging_applies_the_cleaning_rules(warehouse: Path) -> None:
     stg = query(warehouse, "SELECT * FROM staging.stg_transactions")
-    assert len(stg) == 15  # 21 raw rows - 2 copies - POST - no customer - adjustment - free line
-    assert set(stg["customer_id"]) == {1, 2, 3, 4}
-    assert stg["is_cancellation"].sum() == 2
+    assert len(stg) == 19  # 25 raw rows - 2 copies - POST - no customer - adjustment - free line
+    assert set(stg["customer_id"]) == {1, 2, 3, 4, 6}
+    assert stg["is_cancellation"].sum() == 3
 
 
 def test_cutoff_roles_match_the_python_budget(warehouse: Path) -> None:
@@ -129,10 +151,11 @@ def test_population_and_labels_match_the_python_analysis(warehouse: Path) -> Non
 
 def test_known_labels(warehouse: Path) -> None:
     df = dataset(warehouse)
-    assert row(df, 2, "2011-03-01")["churned"]  # no purchase in March
+    assert row(df, 2, "2011-03-01")["churned"]  # the 03-31 purchase is outside the window
     assert row(df, 3, "2011-04-01")["churned"]  # one-time buyer who never returns
     assert not row(df, 4, "2011-05-01")["churned"]  # buys again on 05-20
     assert not row(df, 1, "2011-06-01")["churned"]
+    assert not row(df, 6, "2011-04-01")["churned"]  # buys on the cutoff day itself
     assert df.loc[df["split"] == "score", "churned"].isna().all()
 
 
@@ -147,8 +170,24 @@ def test_features_on_known_customers(warehouse: Path) -> None:
     assert pd.isna(one_timer["avg_days_between_purchases"])
 
     regular = row(df, 1, "2011-03-01")
-    assert regular["n_purchase_days"] == 3  # 12-15, 01-15, 02-15 (copies removed)
+    assert regular["n_purchase_days_180d"] == 3  # 12-15, 01-15, 02-15 (copies removed)
     assert regular["avg_days_between_purchases"] == pytest.approx(31.0)
+    assert regular["tenure_days_capped"] == 76
+    assert regular["n_distinct_products_180d"] == 2
+    assert regular["sales_90d"] == 20.0 + 35.0 + 20.0
+
+    # A purchase on the cutoff day belongs to the label window, not to the features.
+    assert row(df, 6, "2011-04-01")["recency_days"] == 12  # 2011-03-20 -> 2011-04-01
+
+
+def test_history_features_are_capped_at_180_days(warehouse: Path) -> None:
+    df = dataset(warehouse)
+    assert df["tenure_days_capped"].max() <= 180
+    # At the scoring date 2011-07-01, customer 1 first bought 198 days earlier (2010-12-15),
+    # so tenure is capped and the 180-day counts ignore that first purchase.
+    score = row(df, 1, "2011-07-01")
+    assert score["tenure_days_capped"] == 180
+    assert score["n_purchase_days_180d"] == 7
 
 
 def test_cancellations_count_at_their_own_date(warehouse: Path) -> None:
@@ -157,7 +196,16 @@ def test_cancellations_count_at_their_own_date(warehouse: Path) -> None:
     assert row(df, 4, "2011-05-01")["n_cancelled_invoices_180d"] == 0
     # ...visible at the 06-01 cutoff, without erasing the April purchase.
     assert row(df, 4, "2011-06-01")["n_cancelled_invoices_180d"] == 1
-    assert row(df, 4, "2011-06-01")["n_purchase_days"] == 2
+    assert row(df, 4, "2011-06-01")["n_purchase_days_180d"] == 2
+    # A cancellation dated on the cutoff day itself is not before the cutoff.
+    assert row(df, 1, "2011-05-01")["n_cancelled_invoices_180d"] == 0
+    assert row(df, 1, "2011-06-01")["n_cancelled_invoices_180d"] == 1
+
+
+def test_country_is_taken_at_the_cutoff(warehouse: Path) -> None:
+    df = dataset(warehouse)
+    assert row(df, 4, "2011-05-01")["is_uk"]  # the move to France happens on 05-20
+    assert not row(df, 4, "2011-06-01")["is_uk"]
 
 
 @pytest.mark.parametrize("cutoff", ["2011-04-01", "2011-05-01"])
