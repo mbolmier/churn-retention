@@ -59,7 +59,7 @@ Chaque décision : ce qu'on a choisi, les alternatives écartées, pourquoi. Les
 
 ## D-010 — Définition du churn : N = 90 jours, clients actifs, nouveaux clients gardés (décision métier)
 
-- **Décision.** À une date de coupure, on score les clients **actifs** : ceux qui ont acheté au moins une fois dans les 90 jours précédents (population B). Un client est **parti** (churn = 1) s'il n'achète rien dans les 90 jours qui suivent la coupure. Un achat = un jour avec au moins une ligne de vente d'un produit ; une annulation ultérieure ne l'efface pas. Les nouveaux clients (un seul achat avant la coupure) restent dans la population ; leurs métriques seront aussi publiées à part.
+- **Décision.** À une date de coupure, on score les clients **actifs** : ceux qui ont acheté au moins une fois dans les 90 jours précédents (population B). Un client est **parti** (churn = 1) s'il n'achète rien dans les 90 jours qui suivent la coupure. Un achat = un jour avec au moins une ligne de vente d'un produit ; une annulation ultérieure ne l'efface pas. Les nouveaux clients (un seul jour d'achat dans les 180 jours avant la coupure, voir D-014) restent dans la population ; leurs métriques seront aussi publiées à part.
 - **Alternatives.** N = 60 jours (41 % des « partis » rachètent dans les 90 jours suivants : trop de faux départs), N = 120 (7 coupures d'entraînement seulement), N = 180 (1 coupure d'entraînement). Population A, tous les acheteurs des 12 derniers mois : taux de churn de 55-66 %, car beaucoup sont déjà dormants. Exclure les acheteurs à un seul achat.
 - **Pourquoi.** 81 % des retours ont lieu en moins de 90 jours, et un trimestre est un cycle d'achat naturel en B2B. Scorer les actifs permet de prédire un vrai passage d'actif à inactif, sur lequel une action de rétention peut encore jouer ; les dormants relèvent d'une campagne de reconquête. Le deuxième achat d'un nouveau client est un levier classique : on ne l'exclut pas. Limite assumée : environ 31 % des clients étiquetés partis rachètent dans le trimestre suivant. Le churn hors contrat n'est jamais définitif ; on prédit « inactif au prochain trimestre ».
 
@@ -101,3 +101,16 @@ Chaque décision : ce qu'on a choisi, les alternatives écartées, pourquoi. Les
   - **Séparation features / labels.** `customer_features` ne lit que les transactions d'avant la coupure (une seule ligne de jointure le garantit) ; `churn_labels` ne lit que la fenêtre qui suit. La séparation est visible dans le code.
   - **Tests dbt.** Ils vérifient l'unicité, les rôles des coupures, l'absence d'achat postérieur à la coupure dans les features et des labels présents partout sauf au score.
   - **Tests pytest sur données synthétiques.** Ils vérifient que le SQL reproduit exactement l'analyse pandas de l'étape 3, et sur les données réelles les 12 coupures concordent. Le test « voyage dans le temps » recalcule les features d'une coupure sur des données coupées juste avant elle, et elles doivent être identiques. Les deux tests (le test dbt et le voyage dans le temps) ont été vérifiés en introduisant volontairement deux fuites : une feature qui voit les achats futurs, puis des annulations futures.
+
+## D-014 — Correction après relecture : toutes les features regardent 180 jours au plus
+
+- **Décision.** Les features qui utilisaient tout l'historique avant la coupure sont ramenées à 180 jours :
+  - l'ancienneté devient `tenure_days_capped`, plafonnée à 180 jours ;
+  - le statut « un seul achat », l'écart moyen entre achats et le ratio de retard sont calculés sur 180 jours ;
+  - le nombre total de jours d'achat est retiré (`n_purchase_days_180d` le remplace).
+
+  Un « nouveau client » devient donc un client avec un seul jour d'achat dans les 180 jours avant la coupure.
+- **Alternatives.** Garder l'historique complet ; repousser la première coupure à décembre 2010 pour avoir un an d'historique partout (D-011 a écarté cette option).
+- **Pourquoi.** Les données commencent le 2009-12-01 : la première coupure ne voit que 182 jours d'historique, le test 639. Avec l'historique complet, l'ancienneté maximale passait de 182 jours (première coupure) à 639 (test), et la part de clients « à un seul achat » de 36 % à 12 %. Ce n'était pas une fuite, mais une dérive : un modèle à arbres ne sait pas extrapoler au-delà des valeurs vues à l'entraînement, et les clients antérieurs à décembre 2009 passaient à tort pour nouveaux. Après correction, la part de clients à un seul achat est de 34 % en entraînement, 40 % en validation et 33 % en test.
+
+  La relecture a aussi montré que le test « voyage dans le temps » ne couvrait ni les lignes datées pile un jour de coupure, ni un changement de pays, ni plusieurs produits. Le jeu synthétique les contient désormais. Deux fuites volontaires, une annulation du jour de coupure et un pays pris sur tout l'historique, sont maintenant détectées.
