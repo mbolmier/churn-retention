@@ -18,3 +18,4 @@ DATASET_URL = "https://archive.ics.uci.edu/static/public/502/online+retail+ii.zi
 RAW_TABLE = "raw.online_retail"
 
 DOCS_DIR = PROJECT_ROOT / "docs"
+DBT_DIR = PROJECT_ROOT / "dbt"
