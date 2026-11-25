@@ -25,6 +25,7 @@ Chaque décision : ce qu'on a choisi, les alternatives écartées, pourquoi. Les
 - **Décision.** À chaque PR et à chaque push sur `main` : installation verrouillée, `ruff check`, `ruff format --check`, `pytest`. Le build Docker s'ajoutera à l'étape 8.
 - **Alternatives.** Hooks pre-commit seuls, CI seulement sur `main`.
 - **Pourquoi.** Une PR ne se fusionne que si tout est vert, ce qui empêche de casser `main`. Un hook local se contourne facilement ; la CI non.
+- **Précision.** Les actions tierces (ici `astral-sh/setup-uv`) sont figées sur le SHA d'un commit, avec la version en commentaire : un tag peut être déplacé vers du code différent, un SHA non. Les actions maintenues par GitHub (`actions/checkout`) gardent leur tag majeur.
 
 ## D-005 — Une branche et une PR par étape
 
