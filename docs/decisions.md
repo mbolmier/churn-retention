@@ -114,3 +114,58 @@ Chaque décision : ce qu'on a choisi, les alternatives écartées, pourquoi. Les
 - **Pourquoi.** Les données commencent le 2009-12-01 : la première coupure ne voit que 182 jours d'historique, le test 639. Avec l'historique complet, l'ancienneté maximale passait de 182 jours (première coupure) à 639 (test), et la part de clients « à un seul achat » de 36 % à 12 %. Ce n'était pas une fuite, mais une dérive : un modèle à arbres ne sait pas extrapoler au-delà des valeurs vues à l'entraînement, et les clients antérieurs à décembre 2009 passaient à tort pour nouveaux. Après correction, la part de clients à un seul achat est de 34 % en entraînement, 40 % en validation et 33 % en test.
 
   La relecture a aussi montré que le test « voyage dans le temps » ne couvrait ni les lignes datées pile un jour de coupure, ni un changement de pays, ni plusieurs produits. Le jeu synthétique les contient désormais. Deux fuites volontaires, une annulation du jour de coupure et un pays pris sur tout l'historique, sont maintenant détectées.
+
+## D-015 — Features du modèle : une liste explicite, `cutoff_month` testé à part
+
+- **Décision.** Le modèle lit 18 colonnes de comportement de `marts.churn_dataset`, listées une par une dans `churn.modeling.BEHAVIOUR_FEATURES` :
+  - récence, ancienneté plafonnée et statut « un seul achat » ;
+  - jours d'achat sur 30, 90 et 180 jours, factures sur 90 et 180 jours ;
+  - chiffre d'affaires sur 90 et 180 jours, panier moyen, produits distincts ;
+  - annulations (nombre, montant, taux) ;
+  - écart moyen entre achats, ratio de retard ;
+  - client britannique ou non.
+
+  Sont exclus : `customer_id`, `cutoff_date`, `split`, `last_purchase_day` (une date, qui repère la coupure), `last_country` (texte, remplacé par `is_uk`) et bien sûr `churned`. Un test vérifie que les deux listes ne se croisent pas. Les booléens deviennent 0/1. L'écart moyen et le ratio de retard sont vides pour les clients à un seul achat (exactement eux) : LightGBM gère ces valeurs vides, la régression logistique les remplace par la médiane d'entraînement, et `is_one_time_buyer` dit déjà au modèle qu'elles manquaient. `cutoff_month` est évalué avec et sans, sur la validation ; il n'est gardé que s'il améliore la PR-AUC de validation.
+- **Alternatives.** Prendre toutes les colonnes sauf une liste noire (`select *`) ; encoder le pays (37 valeurs, dont beaucoup très rares) ; garder `cutoff_month` d'office.
+- **Pourquoi.** Une liste blanche ne laisse entrer aucune nouvelle colonne par accident si le pipeline dbt évolue. Dans une même coupure, `cutoff_month` a la même valeur pour tous les clients : il ne peut pas changer leur ordre, seulement le niveau des probabilités (ou des interactions). À l'entraînement, il sert surtout à reconnaître la coupure (10 mois distincts) et à apprendre le taux de churn d'une saison observée une seule fois. C'est utile si la saison se répète, risqué sinon : on le juge sur la validation.
+
+## D-016 — Baselines : règle RFM sans apprentissage et régression logistique
+
+- **Décision.** Deux références que LightGBM doit battre :
+  - **Règle RFM.** Pour chaque client, son rang (percentile) parmi les lignes d'entraînement en récence (plus c'est ancien, plus c'est risqué), en fréquence (`n_purchase_days_180d`) et en montant (`sales_180d`, moins c'est élevé, plus c'est risqué). Le risque est la moyenne des trois rangs. La règle n'utilise jamais le label ; seules les distributions d'entraînement servent de référence.
+  - **Régression logistique.** Les comptages et montants (et le ratio de retard) passent par `log1p`, les valeurs vides sont remplacées par la médiane, puis tout est standardisé. Chaque étape est ajustée sur `split = 'train'` seulement (pipeline scikit-learn). La force de régularisation `C` est choisie parmi {0,01 ; 0,1 ; 1 ; 10} sur la PR-AUC de validation.
+- **Alternatives.** Quintiles RFM 1-5 (beaucoup d'ex-æquo, ce qui fausse le top 10 %) ; la récence seule ; pas de régression logistique.
+- **Pourquoi.** La règle RFM est ce qu'un commercial ferait sans data science : si le modèle ne la bat pas, il ne sert à rien. La régression logistique montre ce que l'on gagne avec un modèle simple et lisible. Les rangs continus évitent les ex-æquo des quintiles. Le `log1p` ramène les montants très asymétriques (de 1 £ à 180 000 £) à une échelle où un modèle linéaire peut les utiliser.
+
+## D-017 — LightGBM : réglages, calibration et seuil sur la validation, test lu une seule fois
+
+- **Décision.**
+  - **Grille.** 6 réglages (`num_leaves` ∈ {7, 15, 31} × `min_child_samples` ∈ {20, 100}), avec un taux d'apprentissage de 0,03 et un sous-échantillonnage de 80 % des lignes et des colonnes. Chaque modèle est entraîné sur train et s'arrête quand la log loss de la validation (2011-06-01) ne baisse plus pendant 100 arbres. On garde le réglage qui a la meilleure PR-AUC de validation.
+  - **Modèle final.** C'est le meilleur candidat de validation (logistique ou LightGBM, avec ou sans `cutoff_month`).
+  - **Calibration.** Une calibration de Platt (une régression logistique à 2 paramètres sur le score brut du modèle) est ajustée sur la validation.
+  - **Seuil.** Le seuil de décision maximise le F1 sur la validation (probabilités calibrées), puis il est figé. Le seuil métier viendra à l'étape 6, des hypothèses de coût.
+  - **Test.** Le test (2011-09-01) n'est lu qu'à la fin, une fois tout figé. Le code le garantit : la fonction de sélection ne reçoit ni le test ni son label.
+  - **Pas de réentraînement.** On ne réentraîne pas sur train + validation.
+- **Alternatives.** Isotonic (une courbe en escalier, trop libre pour 1 957 lignes) ; pas de calibration ; réentraînement final sur train + validation (autorisé par la méthode) ; recherche d'hyperparamètres plus large (Optuna).
+- **Pourquoi.** L'arrêt anticipé et la grille réglés sur une coupure future, jamais vue à l'entraînement, imitent l'usage réel. Platt ne déplace que le niveau et la pente des probabilités : il ne peut pas surapprendre 1 957 lignes. Un réentraînement donnerait un modèle différent de celui que la calibration et le seuil ont vu, et rien ne permettrait de vérifier ce nouveau couple sans toucher au test. Il n'apporterait qu'une coupure de plus (8 % des lignes). Une grande recherche d'hyperparamètres sur une seule coupure de validation surapprendrait cette coupure. Limite assumée : la validation sert à la fois à l'arrêt anticipé, à la sélection et à la calibration, donc ses scores sont optimistes ; seul le test est un chiffre honnête.
+- **Résultat sur la validation (écrit avant de lire le test).** Les 20 candidats se tiennent en 0,01 de PR-AUC :
+  - meilleur LightGBM avec `cutoff_month` (`num_leaves` = 15, `min_child_samples` = 100, 308 arbres) : 0,703 ;
+  - meilleur LightGBM sans le mois : 0,701 ;
+  - meilleure logistique : 0,699 (`C` = 0,01, sans le mois) ;
+  - règle RFM : 0,672.
+
+  Selon la règle fixée d'avance, le modèle final est le LightGBM avec `cutoff_month` (log loss de validation 0,551 contre 0,556 sans le mois). Calibration de Platt : a = 1,08, b = 0,15 (presque l'identité). Seuil F1 : 0,37. L'écart avec la logistique est de l'ordre du bruit sur 1 957 lignes, et il est flatté parce que l'arrêt anticipé a vu la validation : c'est le test qui dira si LightGBM apporte quelque chose.
+- **Résultat sur le test, et ce qu'on n'en fait pas.**
+  - LightGBM avec le mois fait 0,554 de PR-AUC, la logistique 0,545 (écart +0,009, intervalle bootstrap à 95 % [−0,009 ; +0,025]) et la règle RFM 0,506 (écart +0,048 [+0,015 ; +0,079]). LightGBM n'est pas meilleur que la logistique de façon démontrable ; les deux battent la règle RFM.
+  - Le LightGBM sans le mois fait 0,559, un écart de l'ordre du bruit. On ne change pas de modèle pour autant : choisir d'après le test, ce serait régler sur le test. Le mois améliore surtout la calibration (score de Brier 0,181 contre 0,196 ; churn prédit 32,9 % pour 31,9 % observé).
+  - Les relectures anti-fuite ont noté que `churn.train` a tourné trois fois : deux fois avant le premier rapport, puis une fois pour le régénérer après correction de son texte. Les modèles, les choix et les chiffres étaient identiques (graines fixes) et rien n'a été réglé entre les exécutions.
+
+## D-018 — Évaluation sur le test et suivi des essais avec MLflow
+
+- **Décision.**
+  - **Métriques du test.** PR-AUC (métrique principale), ROC-AUC, précision et lift sur les 10 % de clients les plus à risque, score de Brier et tableau de calibration (taux prédit contre taux observé par décile). Le seuil figé donne en plus précision, rappel et part de clients signalés.
+  - **Segments.** Toutes ces métriques sont aussi calculées pour les clients à un seul achat et pour les habitués.
+  - **Suivi.** Chaque essai est enregistré dans MLflow en local : paramètres, métriques de validation, puis une exécution finale avec les métriques du test, le rapport et les figures. La base (`mlflow.db`, `mlruns/`) reste hors dépôt.
+  - **Sorties.** `uv run python -m churn.train` régénère `docs/model_report.md` et enregistre le modèle dans `data/models/`.
+- **Alternatives.** L'accuracy ou la ROC-AUC seule ; un suivi des essais dans un tableur ; un serveur MLflow.
+- **Pourquoi.** Avec 32 % de churn au test, la PR-AUC mesure directement la qualité de la liste de clients à relancer, là où la ROC-AUC reste flatteuse. La précision sur le top 10 % correspond à une campagne de taille fixe. La calibration compte parce que l'étape 6 multipliera des probabilités par des montants. Les segments montrent si le modèle sait quelque chose des nouveaux clients, sur qui l'historique est mince. MLflow garde la trace de chaque essai, ce qui évite de choisir de mémoire le « meilleur » résultat.
