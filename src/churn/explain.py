@@ -197,6 +197,7 @@ def plot_beeswarm(explanation: shap.Explanation, path: Path, top: int = 12) -> P
     )
     cmap = LinearSegmentedColormap.from_list("blue_gray_red", [BLUE, MIDPOINT, RED])
     plt.figure(facecolor=SURFACE)
+    np.random.seed(0)  # shap shuffles the points with the global generator
     shap.plots.beeswarm(labelled, max_display=top, show=False, color=cmap, plot_size=(8, 6))
     fig = plt.gcf()
     for ax in fig.axes:
