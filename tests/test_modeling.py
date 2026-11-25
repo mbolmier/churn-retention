@@ -1,6 +1,7 @@
 """Models, selection and evaluation on a synthetic churn dataset (decisions D-015 to D-018)."""
 
 import inspect
+import json
 import re
 
 import joblib
@@ -26,7 +27,6 @@ from churn.modeling import (
     RFMRule,
     best_f1_threshold,
     feature_matrix,
-    make_logistic,
     select_model,
     split_frames,
 )
@@ -155,23 +155,24 @@ def test_rfm_score_of_a_customer_does_not_depend_on_who_else_is_scored(dataset):
     assert alone[0] == pytest.approx(in_batch)
 
 
-def test_logistic_preprocessing_is_fitted_on_training_rows_only(dataset):
+def test_selected_logistic_preprocessing_uses_training_statistics(dataset, small_grids):
+    """Checks the pipelines that select_model actually fits, not a hand-built one."""
     frames = split_frames(dataset)
-    features = BEHAVIOUR_FEATURES
-    X_train = feature_matrix(frames["train"], features)
-    pipeline = make_logistic(features, C=1.0).fit(X_train, frames["train"][LABEL])
-
-    # The imputed value is the training median, which differs from the median of all rows:
-    # a pipeline fitted on train + validation + test would fail here.
+    selection = select_model(frames["train"], frames["validation"])
     gap = "avg_days_between_purchases"
-    imputer = pipeline.named_steps["simpleimputer"]
-    position = list(pipeline[0].get_feature_names_out()).index(gap)
-    assert imputer.statistics_[position] == pytest.approx(X_train[gap].median())
-    assert X_train[gap].median() != pytest.approx(dataset[gap].median())
+    train_median = frames["train"][gap].median()
+    # Discriminating: the median of all rows differs, so a fit on more rows would fail.
+    assert train_median != pytest.approx(dataset[gap].median())
 
-    scaler = pipeline.named_steps["standardscaler"]
-    prepared_train = pipeline[:-2].transform(X_train)
-    np.testing.assert_allclose(scaler.mean_, np.nanmean(imputer.transform(prepared_train), 0))
+    logistic = [c for c in selection.candidates if c.family == "logistic"]
+    assert logistic
+    for c in logistic:
+        prepare, imputer = c.model[0], c.model.named_steps["simpleimputer"]
+        position = list(prepare.get_feature_names_out()).index(gap)
+        assert imputer.statistics_[position] == pytest.approx(train_median)
+        X_train = feature_matrix(frames["train"], c.features)
+        prepared = imputer.transform(prepare.transform(X_train))
+        np.testing.assert_allclose(c.model.named_steps["standardscaler"].mean_, prepared.mean(0))
 
 
 # --- Calibration and threshold (D-017) ------------------------------------------------------
@@ -244,11 +245,59 @@ def test_paired_bootstrap_of_a_model_against_itself_is_zero():
     assert out == {"diff": 0.0, "low": 0.0, "high": 0.0}
 
 
-# --- End to end: the test labels never influence the frozen model ------------------------
+# --- End to end: nothing fitted or tuned depends on the test rows --------------------------
 
 
-def test_run_writes_report_model_and_ignores_test_labels(dataset, small_grids, tmp_path):
-    out = tmp_path / "first"
+def _scramble(df: pd.DataFrame, split: str, seed: int = 7) -> pd.DataFrame:
+    """Replace every feature of one split with new values, and flip its labels.
+
+    Shuffling alone would not do: it keeps each column's distribution, so a median, a
+    mean or a percentile fitted on those rows would not move. Values are shuffled, then
+    scaled up by a random factor; flags are redrawn.
+    """
+    rng = np.random.default_rng(seed)
+    out = df.copy()
+    rows = out["split"] == split
+    for col in FEATURE_SETS["behaviour+month"]:
+        values = out[col].astype(float).to_numpy(copy=True)
+        n = rows.sum()
+        if col in ("is_one_time_buyer", "is_uk"):
+            new = (rng.random(n) < 0.5).astype(float)
+        else:
+            new = rng.permutation(values[rows]) * rng.uniform(1.5, 3.0, n)
+        values[rows] = new
+        out[col] = values
+    out.loc[rows, LABEL] = 1 - out.loc[rows, LABEL]
+    return out
+
+
+def _fitted_state(selection) -> dict:
+    """Everything learned from data: RFM references, preprocessing, coefficients, trees."""
+    state = {f"rfm {col}": ref for col, ref in selection.rfm.reference.items()}
+    for i, c in enumerate(selection.candidates):
+        if c.family == "logistic":
+            state[f"{i} imputer"] = c.model.named_steps["simpleimputer"].statistics_
+            state[f"{i} scaler mean"] = c.model.named_steps["standardscaler"].mean_
+            state[f"{i} scaler scale"] = c.model.named_steps["standardscaler"].scale_
+            state[f"{i} coef"] = c.model.named_steps["logisticregression"].coef_
+        else:  # tree structures; early stopping only decides how many are kept
+            trees = c.model.booster_.dump_model()["tree_info"]
+            state[f"{i} trees"] = [json.dumps(tree, sort_keys=True) for tree in trees]
+    return state
+
+
+def _assert_same_fit(before: dict, after: dict) -> None:
+    assert before.keys() == after.keys()
+    for key in before:
+        if key.endswith("trees"):  # compare the trees both models kept
+            kept = min(len(before[key]), len(after[key]))
+            assert kept > 0 and before[key][:kept] == after[key][:kept], key
+        else:
+            np.testing.assert_array_equal(before[key], after[key], err_msg=key)
+
+
+def test_test_rows_change_nothing_that_is_fitted_or_tuned(dataset, small_grids, tmp_path):
+    out = tmp_path / "clean"
     selection, results = train.run(
         dataset,
         report_path=out / "report.md",
@@ -258,29 +307,43 @@ def test_run_writes_report_model_and_ignores_test_labels(dataset, small_grids, t
     )
     assert (out / "report.md").read_text().startswith("# Model report")
     assert (out / "figures" / "test_calibration.png").exists()
-    reloaded = joblib.load(out / "model.joblib")
+    assert (tmp_path / "mlflow" / "mlflow.db").exists()
     test_rows = split_frames(dataset)["test"]
+    reloaded = joblib.load(out / "model.joblib")
     np.testing.assert_allclose(
         reloaded.predict_proba(test_rows), selection.final.predict_proba(test_rows)
     )
-    assert (tmp_path / "mlflow" / "mlflow.db").exists()
 
-    # Flip every test label: the chosen model, calibration, threshold and test scores
-    # must not move, only the metrics computed against those labels.
-    flipped = dataset.copy()
-    is_test = flipped["split"] == "test"
-    flipped.loc[is_test, LABEL] = 1 - flipped.loc[is_test, LABEL]
-    out2 = tmp_path / "flipped"
+    # Shuffle the test features and flip the test labels. Every learned or tuned piece must
+    # stay identical: RFM references, preprocessing, coefficients, trees, early stopping,
+    # validation scores, choice, calibration and threshold. A fit that touched test rows,
+    # with or without their labels, would move at least one of them.
+    scrambled = _scramble(dataset, "test")
+    out2 = tmp_path / "scrambled"
     selection2, results2 = train.run(
-        flipped,
+        scrambled,
         report_path=out2 / "report.md",
         figures_dir=out2 / "figures",
         model_path=out2 / "model.joblib",
         mlflow_dir=tmp_path / "mlflow",
     )
+    _assert_same_fit(_fitted_state(selection), _fitted_state(selection2))
+    assert [c.n_trees for c in selection2.candidates] == [c.n_trees for c in selection.candidates]
+    assert [c.val_pr_auc for c in selection2.candidates] == [
+        c.val_pr_auc for c in selection.candidates
+    ]
     assert selection2.final.candidate.name == selection.final.candidate.name
-    assert selection2.final.threshold == selection.final.threshold
     assert selection2.final.calibrator == selection.final.calibrator
-    for name, score in results.headline.items():
-        np.testing.assert_allclose(results2.headline[name], score)
+    assert selection2.final.threshold == selection.final.threshold
     assert not results2.overall["pr_auc"].equals(results.overall["pr_auc"])
+
+
+def test_validation_rows_are_never_fitted_on(dataset, small_grids):
+    """Shuffling validation leaves every fit on train identical; only the tuning reacts."""
+    frames = split_frames(dataset)
+    shuffled = split_frames(_scramble(dataset, "validation"))
+    selection = select_model(frames["train"], frames["validation"])
+    selection2 = select_model(shuffled["train"], shuffled["validation"])
+    _assert_same_fit(_fitted_state(selection), _fitted_state(selection2))
+    # What validation is for (early stopping, choice, calibration) does react to it.
+    assert selection2.final.calibrator != selection.final.calibrator
