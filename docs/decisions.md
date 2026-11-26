@@ -328,6 +328,7 @@ Chaque décision : ce qu'on a choisi, les alternatives écartées, pourquoi. Les
     - Copie des quatre modules de service, du fichier de scores et de l'appli. `.dockerignore` en liste blanche.
     - Utilisateur non root.
     - Démarre l'appli par défaut (port 8501), ou l'API avec `uvicorn churn.api:app` (port 8000).
+    - Taille mesurée en CI : 188 Mo compressés, 816 Mo sur disque.
   - **CI.**
     - Nouveau job `docker` : il construit l'image, démarre l'API et l'appli, attend qu'elles répondent, puis interroge l'API (liste, fiche, 404).
     - Le job de tests lance aussi l'appli avec `streamlit.testing` et vérifie que le code de service n'importe pas la pile d'entraînement.
