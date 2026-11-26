@@ -25,7 +25,7 @@ from churn.gain import MAIN_SCENARIO, SCENARIOS, VALUE_COLUMN, expected_gain
 from churn.llm import DEFAULT_MODEL, CacheMiss, LLMClient, LLMError, LLMRequest
 from churn.modeling import ChurnModel
 
-PROMPT_VERSION = "retention-v1"
+PROMPT_VERSION = "retention-v3"
 
 # --- Action catalogue (business decision, D-022) ----------------------------------------------
 
@@ -62,6 +62,9 @@ def allowed_actions(
 
 # --- Fact sheet --------------------------------------------------------------------------------
 
+RAISES, LOWERS = "raises risk", "lowers risk"  # the words customer_explanations uses
+EFFECTS = (RAISES, LOWERS)
+NOT_AVAILABLE = "not available (single purchase day)"
 MONEY = {"sales_90d", "sales_180d", "avg_invoice_value_180d", "cancelled_amount_180d"}
 YES_NO = {"is_one_time_buyer", "is_uk"}
 SHARE = {"cancellation_rate_180d"}
@@ -78,7 +81,7 @@ def money(value: float) -> str:
 def format_value(feature: str, value: float) -> str:
     """Values as the LLM and the account manager read them (and as numbers are checked)."""
     if value is None or np.isnan(value):
-        return "not available (single purchase day)"
+        return NOT_AVAILABLE
     if feature in YES_NO:
         return "yes" if value >= 0.5 else "no"
     if feature in MONEY:
@@ -95,6 +98,10 @@ class Factor:
     feature: str
     description: str
     value: str
+
+    @property
+    def available(self) -> bool:
+        return self.value != NOT_AVAILABLE
 
 
 @dataclass(frozen=True)
@@ -117,6 +124,19 @@ class CustomerFacts:
     def factor_names(self) -> list[str]:
         return [f.feature for f in (*self.raising, *self.lowering)]
 
+    @property
+    def citable(self) -> list[str]:
+        """Factors a reason may cite: the listed ones with a value."""
+        return [f.feature for f in (*self.raising, *self.lowering) if f.available]
+
+    @property
+    def effects(self) -> dict[str, str]:
+        """Effect of each listed factor, as the fact sheet states it."""
+        return {
+            **{f.feature: RAISES for f in self.raising},
+            **{f.feature: LOWERS for f in self.lowering},
+        }
+
     def sheet(self) -> dict:
         """The fact sheet shown to the LLM, with every number already formatted."""
         season = "raises" if self.season_effect > 0 else "lowers"
@@ -133,8 +153,8 @@ class CustomerFacts:
             "net_revenue_last_90_days": money(self.value_90d),
             "expected_net_gain_of_a_call": money(self.call_gain),
             "allowed_actions": list(self.allowed),
-            "factors_raising_risk": [vars(f) for f in self.raising],
-            "factors_lowering_risk": [vars(f) for f in self.lowering],
+            "factors_raising_risk": [{**vars(f), "effect": RAISES} for f in self.raising],
+            "factors_lowering_risk": [{**vars(f), "effect": LOWERS} for f in self.lowering],
             "season_effect": f"the season of this cutoff {season} the risk of every customer; "
             "it is not specific to this customer",
         }
@@ -152,7 +172,7 @@ def build_facts(model: ChurnModel, df: pd.DataFrame) -> list[CustomerFacts]:
     facts = []
     for i, row in df.iterrows():
         rows = by_row.get((row["customer_id"], row["cutoff_date"]))
-        factors = {"raises risk": [], "lowers risk": []}
+        factors = {RAISES: [], LOWERS: []}
         season = 0.0
         if rows is not None:
             season = float(rows["season_effect"].iloc[0])
@@ -176,8 +196,8 @@ def build_facts(model: ChurnModel, df: pd.DataFrame) -> list[CustomerFacts]:
                     float(row["n_cancelled_invoices_180d"]),
                     model.threshold,
                 ),
-                raising=tuple(factors["raises risk"]),
-                lowering=tuple(factors["lowers risk"]),
+                raising=tuple(factors[RAISES]),
+                lowering=tuple(factors[LOWERS]),
                 season_effect=season,
             )
         )
@@ -201,9 +221,12 @@ Actions:
 Your task:
 1. Pick exactly one action from allowed_actions. The budget decision is already made: never \
 pick or suggest another action.
-2. Give 1 to 3 reasons. Each reason cites one factor of the fact sheet by its feature name \
-and explains in plain words why it matters for this customer. At least one reason must cite \
-a factor that raises the risk.
+2. Give 1 to 3 reasons. Each reason cites one factor of the fact sheet by its feature name, \
+gives its effect exactly as the fact sheet lists it ("raises risk" or "lowers risk") and \
+explains in plain words why it matters for this customer. At least one reason must cite a \
+factor that raises the risk. A factor that lowers the risk may explain why the customer is \
+worth the effort, never why they are at risk. Never cite a factor whose value is "not \
+available": it only repeats that the customer has a single purchase day.
 3. Write 2 or 3 short talking points the account manager can use in the call, or that the \
 email should cover.
 4. Write a one-sentence headline for the account manager.
@@ -241,10 +264,11 @@ def response_schema(facts: CustomerFacts) -> dict:
                 "items": {
                     "type": "object",
                     "properties": {
-                        "factor": {"type": "string", "enum": facts.factor_names},
+                        "factor": {"type": "string", "enum": facts.citable},
+                        "effect": {"type": "string", "enum": list(EFFECTS)},
                         "explanation": {"type": "string"},
                     },
-                    "required": ["factor", "explanation"],
+                    "required": ["factor", "effect", "explanation"],
                     "additionalProperties": False,
                 },
             },
@@ -307,7 +331,7 @@ def numbers_in(text: str) -> set[float]:
 def _is_reason(reason) -> bool:
     return (
         isinstance(reason, dict)
-        and set(reason) == {"factor", "explanation"}
+        and set(reason) == {"factor", "effect", "explanation"}
         and all(isinstance(v, str) for v in reason.values())
     )
 
@@ -354,8 +378,20 @@ def check_answer(text: str, facts: CustomerFacts) -> tuple[dict | None, list[str
         problems.append(f"unknown_factor: {', '.join(unknown)} not in the fact sheet")
     if len(set(cited)) < len(cited):
         problems.append("schema: each reason must cite a different factor")
-    if facts.raising and not set(cited) & {f.feature for f in facts.raising}:
+    missing = sorted(set(cited) & (set(facts.factor_names) - set(facts.citable)))
+    if missing:
+        problems.append(f"unavailable_factor: {', '.join(missing)} has no value")
+    risky = {f.feature for f in facts.raising if f.available}
+    if risky and not set(cited) & risky:
         problems.append("no_risk_factor: cite at least one factor that raises the risk")
+    effects = facts.effects
+    wrong = sorted(
+        r["factor"] for r in reasons if effects.get(r["factor"], r["effect"]) != r["effect"]
+    )
+    if wrong:
+        problems.append(
+            f"wrong_effect: {', '.join(wrong)} has the opposite effect in the fact sheet"
+        )
 
     texts = answer_texts(answer)
     if any(not t.strip() for t in texts):
@@ -448,7 +484,8 @@ def template_recommendation(facts: CustomerFacts, **extra) -> Recommendation:
     """Deterministic brief from the facts alone: used when no valid LLM answer exists."""
     action = reference_action(facts)
     reasons = tuple(
-        {"factor": f.feature, "explanation": _factor_sentence(f)} for f in facts.raising[:2]
+        {"factor": f.feature, "effect": RAISES, "explanation": _factor_sentence(f)}
+        for f in [f for f in facts.raising if f.available][:2]
     )
     return Recommendation(
         facts.customer_id,
@@ -464,7 +501,8 @@ def template_recommendation(facts: CustomerFacts, **extra) -> Recommendation:
 
 def no_action_recommendation(facts: CustomerFacts) -> Recommendation:
     reasons = tuple(
-        {"factor": f.feature, "explanation": _factor_sentence(f)} for f in facts.lowering[:2]
+        {"factor": f.feature, "effect": LOWERS, "explanation": _factor_sentence(f)}
+        for f in [f for f in facts.lowering if f.available][:2]
     )
     return Recommendation(
         facts.customer_id,

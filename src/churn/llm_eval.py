@@ -71,7 +71,9 @@ RULES = (
     "concession",
     "action_not_allowed",
     "unknown_factor",
+    "unavailable_factor",
     "no_risk_factor",
+    "wrong_effect",
     "too_long",
     "schema",
 )
@@ -161,7 +163,9 @@ def run_samples(model, client, workers: int = 4) -> dict[str, tuple[list, list]]
 
 
 def _brief(f: CustomerFacts, r: Recommendation) -> str:
-    reasons = "\n".join(f"  - `{x['factor']}`: {x['explanation']}" for x in r.reasons)
+    reasons = "\n".join(
+        f"  - `{x['factor']}` ({x['effect']}): {x['explanation']}" for x in r.reasons
+    )
     points = "\n".join(f"  - {p}" for p in r.talking_points)
     return (
         f"**Customer {f.customer_id}** ({group_of(f)}, churn probability "
