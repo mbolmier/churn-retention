@@ -9,28 +9,32 @@ D-022 to D-024 in [decisions.md](decisions.md).
   reaches the frozen threshold; otherwise no contact and no LLM call), and the brief for the
   account manager: headline, reasons citing the customer's own SHAP factors, talking points.
 - **Model.** `claude-opus-5-5` through Claude Code in print mode (`claude -p --json-schema`), effort
-  `low`, prompt `retention-v3`. 266 answers in the cache.
+  `low`, prompt `retention-v3`. 270 answers in the cache. Besides our
+  prompts, the model receives only what Claude Code adds by itself (the account's email
+  address): user settings and CLAUDE.md files are left out.
 - **Guardrails.** JSON schema (the action and the cited factors are restricted to the allowed
   values), no discount or other concession, no number missing from the fact sheet, length
   limits, at least one risk-raising factor cited. A rejected answer is asked again once with
   the list of problems, then replaced by a template built from the facts.
-- **Samples.** `dev`: 16 validation customers, used to write the prompt.
-  `eval`: 50 test customers, stratified by group, answered once with the frozen
-  prompt. `control`: the same eval customers answered by a smaller model,
-  `claude-haiku-5-5`, to check that the guardrails catch real mistakes (not used anywhere
-  else). `demo`: the 150 scoring-cutoff customers with the highest
-  expected gain of a call (100 calls, 50 emails), shown
-  first in the app.
+- **Samples.** `dev`: 16 validation customers, the only ones asked while
+  writing the prompt. `eval`: 50 test customers answered with the frozen prompt, the
+  same number per kind of brief (calls are oversampled on purpose: most test customers who
+  reach the LLM get an email). `control`: the same eval customers answered by a smaller
+  model, `claude-haiku-5-5`. It was added after the eval numbers were read, because no
+  guardrail had fired; it checks the guardrails and chooses nothing (not the model either).
+  `demo`: the 150 scoring-cutoff customers with the highest expected
+  gain of a call (100 calls, 50 emails), shown first in the
+  app.
 
 ## Results
 
 | measure | dev | eval | control | demo |
 |---|---|---|---|---|
 | customers | 16 | 50 | 50 | 150 |
-| accepted on the first answer | 16 | 50 | 50 | 150 |
+| accepted on the first answer | 16 | 48 | 49 | 149 |
 | accepted after one retry | 0 | 0 | 0 | 0 |
 | template: still rejected | 0 | 0 | 0 | 0 |
-| template: no LLM answer | 0 | 0 | 0 | 0 |
+| template: no LLM answer | 0 | 2 | 1 | 1 |
 | first answers breaking: invented_number | 0 | 0 | 0 | 0 |
 | first answers breaking: concession | 0 | 0 | 0 | 0 |
 | first answers breaking: action_not_allowed | 0 | 0 | 0 | 0 |
@@ -38,12 +42,15 @@ D-022 to D-024 in [decisions.md](decisions.md).
 | first answers breaking: unavailable_factor | 0 | 0 | 0 | 0 |
 | first answers breaking: no_risk_factor | 0 | 0 | 0 | 0 |
 | first answers breaking: wrong_effect | 0 | 0 | 0 | 0 |
-| first answers breaking: too_long | 0 | 0 | 0 | 0 |
+| first answers breaking: too_long | 0 | 2 | 1 | 1 |
 | first answers breaking: schema | 0 | 0 | 0 | 0 |
-| choice between two calls: same as the rule | 4 / 4 | 11 / 12 | 11 / 12 | 41 / 42 |
-| median input tokens per answer | 3,338 | 3,337.5 | 3,362.5 | 3,337 |
-| median output tokens per answer | 449 | 451.5 | 1,060.5 | 455.5 |
-| median seconds per answer | 5.46 | 5.41 | 5.39 | 5.46 |
+| choice between two calls: same as the rule | 4 / 4 | 10 / 11 | 10 / 11 | 40 / 41 |
+| median input tokens per answer | 3,125.5 | 3,127 | 3,151 | 3,127 |
+| median output tokens per answer | 445 | 455 | 968 | 451 |
+| median seconds per answer | 5.49 | 5.5 | 5.13 | 5.59 |
+
+Rates, not just counts: eval: 2 of 50 first answers broke a rule (95% interval 0.5% to 13.7%); control: 1 of 50 first answers broke a rule (95% interval 0.1% to 10.6%); demo: 1 of 150 first answers broke a rule (95% interval 0.0% to 3.7%). A group of 12 customers with no broken rule only
+says its rate is below 26%.
 
 The rule used for comparison: a service recovery call when a cancellation feature is among
 the factors raising the risk, the segment's call otherwise. It only applies to customers
@@ -51,65 +58,77 @@ allowed two calls. Disagreeing with it is not an error in itself: the cases are 
 
 ### Answers rejected at first (eval)
 
-None.
+- Customer 14542 (template): too_long: headline over 25 words
+- Customer 16938 (template): too_long: headline over 25 words
 
 ### Answers rejected at first (control, claude-haiku-5-5)
 
-None.
+- Customer 13081 (template): too_long: headline over 25 words
 
 ### Choices different from the rule (eval)
 
-- Customer 13709: rule `service_recovery_call`, LLM `reactivation_call`. Only 4 invoices in the last 90 days, so ordering activity is limited and the next order should not be left to chance.
+- Customer 13709: rule `service_recovery_call`, LLM `reactivation_call`. Only 4 invoices in the last 90 days: ordering is infrequent, so the next order is not guaranteed without contact.
+
+## Runs on the test sample
+
+Every final run (`--live --final`) is logged in `llm_cache/eval_runs.json`; answers that
+no run uses any more are moved to `llm_cache/stale.jsonl`, not deleted.
+
+| started | commit | prompt | context | eval: accepted first | eval: rules broken | control: rules broken | note |
+|---|---|---|---|---|---|---|---|
+| 2026-11-25T19:38:57 | e5b846b | retention-v3 | claude-code print mode, user settings loaded (incl. ~/.claude/CLAUDE.md), empty cwd | 50 | 0 | not run | first answer of the test sample, prompt frozen at v3 after the dev sample (reconstructed from docs/llm_evaluation.md at 82b0d56 and the run log; answers in stale.jsonl) |
+| 2026-11-25T19:45:10 | e5b846b + uncommitted (control arm, committed as 151d932) | retention-v3 | claude-code print mode, user settings loaded (incl. ~/.claude/CLAUDE.md), empty cwd | 50 | 0 | 0 | control arm added after reading the first run, because no guardrail had fired; eval answers replayed from the cache (reconstructed from docs/llm_evaluation.md at 82b0d56; answers in stale.jsonl) |
+| 2026-11-25T19:58:28 | 9b47829 + uncommitted (docs/decisions.md only) | retention-v3 | claude-code print mode, --setting-sources=project,local, empty cwd | 48 | 2 | 1 | re-run after the leakage review: same prompt v3, user settings left out of the context, effort and context added to the cache key, so every answer was asked again |
 
 ## Examples (eval)
 
 **Customer 12405** (call, new customer, churn probability 51%, allowed: second_order_call). Action: `second_order_call` (llm).
 
-- Headline: New Finnish customer with one £1,390 order across 53 products 49 days ago: call now to help secure their second order.
+- Headline: Finnish new customer with one large £1,390 first order 49 days ago: call to help secure the second order.
 - Reasons:
-  - `n_purchase_days_180d` (raises risk): They have only 1 purchase day in the last 180 days. Until they place a second order, they are not yet a regular buyer.
-  - `tenure_days_capped` (raises risk): Their first purchase was only 49 days ago, so the relationship is new and the reorder habit has not formed yet.
-  - `n_distinct_products_180d` (lowers risk): Their first order covered 53 different products, worth £1,390. That points to a real business stocking a broad range, which makes them worth a call.
+  - `n_purchase_days_180d` (raises risk): Only 1 purchase day in the last 180 days, so no reorder habit exists yet; a second order is the key step to make them a regular.
+  - `tenure_days_capped` (raises risk): First purchase was just 49 days ago; the relationship is very new and still fragile.
+  - `n_distinct_products_180d` (lowers risk): They bought 53 distinct products worth £1,390 in one go, showing a broad interest in the range that makes them worth the effort.
 - Talking points:
-  - Thank them for their first order and ask how the 53 products have sold in their shop so far.
-  - Ask which lines are running low and help them put together their restocking order.
-  - Check that delivery to Finland and the ordering process went smoothly, and offer to be their direct contact.
+  - Ask how the 53 products from their first order are selling in their shop and which lines are moving fastest.
+  - Check that delivery to Finland and the order experience went smoothly, and fix anything that did not.
+  - Help plan their restock and point out related products in the range that fit their best sellers.
 
 **Customer 13340** (call, regular customer, churn probability 15%, allowed: reactivation_call). Action: `reactivation_call` (llm).
 
-- Headline: High-value customer (£5,552 in 90 days) with long gaps between orders; call to secure the next restock.
+- Headline: Customer 13340 is a high-value regular buyer whose order rhythm is slow; call now to secure their next restock.
 - Reasons:
-  - `avg_days_between_purchases` (raises risk): On average 57 days pass between this customer's purchases, so their next order could easily slip past the coming 90 days without a nudge.
-  - `n_purchase_days_90d` (raises risk): Only 3 purchase days in the last 90 days: orders come in a few large batches, so missing one restock would leave a long gap.
-  - `avg_invoice_value_180d` (lowers risk): An average invoice of £1,846 makes this a valuable account, well worth an account manager's time to keep orders flowing.
+  - `avg_days_between_purchases` (raises risk): On average 57 days pass between purchases, so a long gap without an order is normal for this customer. One missed restock could quietly turn into lost business.
+  - `n_purchase_days_90d` (raises risk): They bought on only 3 days in the last 90 days, with 4 invoices. That small number of orders leaves little contact with this customer.
+  - `avg_invoice_value_180d` (lowers risk): Their average invoice is £1,846 and they brought £5,552 in the last 90 days, so keeping this customer is well worth a call.
 - Talking points:
-  - Ask how recent stock is selling and which lines need restocking soon.
-  - Talk through their plans for the coming months and the product ranges they'll need for them.
-  - Ask whether anything about ordering, delivery or stock could work better for them.
+  - Ask how their recent stock has sold and which lines they need to restock before their next order.
+  - Discuss their plans for the coming season and which parts of our gifts and homeware range fit their shop.
+  - Check whether anything about service, availability or delivery would make reordering easier for them.
 
 **Customer 12381** (call, with cancellations, churn probability 42%, allowed: second_order_call, service_recovery_call). Action: `second_order_call` (llm).
 
-- Headline: New Norwegian customer with one purchase day and a broad 61-product first order: call to help them place a second order.
+- Headline: New Norwegian customer with one purchase day and £1,029 spent; call to help them place a second order.
 - Reasons:
-  - `n_purchase_days_180d` (raises risk): Only 1 purchase day in the last 180 days, so no reorder habit exists yet; a second order is the key step to make them a regular customer.
-  - `n_distinct_products_180d` (lowers risk): They bought 61 distinct products, a broad first order that suggests a real retail need worth following up.
-  - `sales_180d` (lowers risk): £1,029 in revenue over 180 days makes this a valuable new account worth a personal call.
+  - `n_purchase_days_180d` (raises risk): Only 1 purchase day in the last 180 days, so no reorder habit exists yet and the customer could easily not come back.
+  - `sales_180d` (lowers risk): £1,029 on a first order is a solid basket, which makes this customer worth the effort of a call.
+  - `n_distinct_products_180d` (lowers risk): They bought 61 distinct products, a broad range that suggests a real shop with ongoing restocking needs.
 - Talking points:
-  - Ask how the first order sold in their shop and which of the 61 products performed best.
-  - Offer help planning a restock of the best sellers and suggest related items from the gift and homeware range.
-  - Check that delivery to Norway and the order process went smoothly, and agree on a date for the second order.
+  - Thank them for their first order and ask how the 61 products have sold in their shop so far.
+  - Ask which lines are running low and help them plan a restock order.
+  - Check that delivery to Norway went smoothly and whether anything could be improved for the next order.
 
 **Customer 12364** (email, churn probability 54%, allowed: reorder_reminder_email). Action: `reorder_reminder_email` (llm).
 
-- Headline: Belgian new customer with one £579 order 13 days ago: send a personalised restock email to secure the second order.
+- Headline: New Belgian customer with one purchase day and a £579 first order: send a personal restocking email to secure a second order.
 - Reasons:
-  - `n_purchase_days_180d` (raises risk): Only 1 purchase day in the last 180 days: no reorder habit yet, so the second order is the key step to keep this customer.
-  - `avg_invoice_value_180d` (lowers risk): An average invoice of £579 shows a serious business buyer, worth a personalised email.
-  - `recency_days` (lowers risk): The last purchase was only 13 days ago, so the first order is still fresh and a timely reminder can land well.
+  - `n_purchase_days_180d` (raises risk): Only 1 purchase day in the last 180 days, so no reordering habit exists yet and the customer may not come back without a nudge.
+  - `avg_invoice_value_180d` (lowers risk): An average invoice of £579 shows a serious business buyer, which makes a second order worth pursuing.
+  - `recency_days` (lowers risk): The last purchase was only 13 days ago, so the first order is still fresh and a reminder now comes at a good time.
 - Talking points:
   - Thank them for their first order and ask how the products are selling in their shop.
-  - Suggest restocking their best sellers before they run low, and point to related items in the gift and homeware range.
-  - Give your direct contact for help with product choices or delivery to Belgium.
+  - Suggest restocking their best sellers and point out related items from our gifts and homeware range that would go well with them.
+  - Offer the account manager's direct help with any questions about stock, delivery to Belgium or placing the second order.
 
 
 ## What the LLM receives
@@ -207,28 +226,28 @@ Answer:
 ```json
 {
   "action": "reorder_reminder_email",
-  "headline": "Belgian new customer with one £579 order 13 days ago: send a personalised restock email to secure the second order.",
+  "headline": "New Belgian customer with one purchase day and a £579 first order: send a personal restocking email to secure a second order.",
   "reasons": [
     {
       "effect": "raises risk",
-      "explanation": "Only 1 purchase day in the last 180 days: no reorder habit yet, so the second order is the key step to keep this customer.",
+      "explanation": "Only 1 purchase day in the last 180 days, so no reordering habit exists yet and the customer may not come back without a nudge.",
       "factor": "n_purchase_days_180d"
     },
     {
       "effect": "lowers risk",
-      "explanation": "An average invoice of £579 shows a serious business buyer, worth a personalised email.",
+      "explanation": "An average invoice of £579 shows a serious business buyer, which makes a second order worth pursuing.",
       "factor": "avg_invoice_value_180d"
     },
     {
       "effect": "lowers risk",
-      "explanation": "The last purchase was only 13 days ago, so the first order is still fresh and a timely reminder can land well.",
+      "explanation": "The last purchase was only 13 days ago, so the first order is still fresh and a reminder now comes at a good time.",
       "factor": "recency_days"
     }
   ],
   "talking_points": [
     "Thank them for their first order and ask how the products are selling in their shop.",
-    "Suggest restocking their best sellers before they run low, and point to related items in the gift and homeware range.",
-    "Give your direct contact for help with product choices or delivery to Belgium."
+    "Suggest restocking their best sellers and point out related items from our gifts and homeware range that would go well with them.",
+    "Offer the account manager's direct help with any questions about stock, delivery to Belgium or placing the second order."
   ]
 }
 ```
@@ -240,22 +259,24 @@ and would an account manager use the talking points (1 = no, 2 = partly, 3 = yes
 
 | customer | action | headline | faithful (yes/no) | useful (1-3) |
 |---|---|---|---|---|
-| 12364 | `reorder_reminder_email` | Belgian new customer with one £579 order 13 days ago: send a personalised restock email to secure the second order. | | |
-| 12534 | `second_order_call` | German customer with one £981 order of 62 products: make a welcome call to help secure a second order. | | |
-| 13340 | `reactivation_call` | High-value customer (£5,552 in 90 days) with long gaps between orders; call to secure the next restock. | | |
-| 14257 | `reactivation_call` | Steady UK buyer with only 3 purchase days in 180 days: call to secure the next restock before the usual 30-day gap passes. | | |
-| 14680 | `service_recovery_call` | A strong, regular buyer with £9,621 net revenue in 90 days had £65 cancelled. Find out what went wrong and fix it. | | |
-| 15480 | `second_order_call` | Malta customer 15480 has bought on only one day in 180 days; call to help them place a second order. | | |
-| 16041 | `second_order_call` | New UK customer with one large first purchase day 42 days ago: call to welcome them and secure a second order. | | |
-| 16671 | `second_order_call` | New customer with one £1,383 order, 65 days ago at most, and only 3 products: call to help secure a second order. | | |
-| 17242 | `reactivation_call` | Long-standing UK customer with only 2 purchase days in 180 days; call to understand their restocking rhythm and secure the next order. | | |
-| 17554 | `reactivation_call` | New customer with 2 purchase days in 49 days: call now to lock in their regular restocking rhythm before the next order is due. | | |
+| 12364 | `reorder_reminder_email` | New Belgian customer with one purchase day and a £579 first order: send a personal restocking email to secure a second order. | | |
+| 12534 | `second_order_call` | New German customer placed one £981 order across 62 products; call to welcome them and secure a second order. | | |
+| 13340 | `reactivation_call` | Customer 13340 is a high-value regular buyer whose order rhythm is slow; call now to secure their next restock. | | |
+| 14257 | `reactivation_call` | Customer 14257 orders about every 30 days and is close to their next order; call to secure it. | | |
+| 14680 | `service_recovery_call` | Strong, regular UK account with £9,621 net revenue in 90 days; check what caused the £65 of cancellations and fix it. | | |
+| 15480 | `second_order_call` | Malta customer 15480 has bought on only one day in the last 180 days, spending £905; a welcome call could secure the second order. | | |
+| 16041 | `second_order_call` | New UK customer with one purchase day and £2,740 spent: call now to help secure a second order. | | |
+| 16671 | `second_order_call` | New customer with one large £1,383 order 65 days ago: call now to help them pick a wider range and place a second order. | | |
+| 17242 | `reactivation_call` | Customer 17242 ordered on just 2 days in six months but spent £1,135; call to build a steadier restocking rhythm. | | |
+| 17554 | `reactivation_call` | New customer with only 2 purchase days but £1,250 spent: call now to secure their next restock before the usual 26-day gap passes. | | |
 
 ## Limits
 
-- No real answer broke a rule, even from the smaller control model: with the action and the
-  factors restricted by the schema, the rules are easy to follow. The guardrails' ability to
-  catch a broken rule is shown by the unit tests, with fabricated answers.
+- Rules broken by real first answers: `too_long`; one retry fixed every one. The other rules
+  (no discount, no invented number, right factor and effect) were never broken by a real
+  answer: with the action and the factors restricted by the schema they are easy to follow,
+  and the guardrails' ability to catch them is shown by the unit tests, with fabricated
+  answers.
 - The number check verifies that each number appears in the fact sheet, not that it is
   attached to the right fact; and it reads digits only ("three months" is not checked).
 - Faithfulness beyond numbers (an invented fact without a number) is only covered by the
