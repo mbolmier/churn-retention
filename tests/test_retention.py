@@ -315,6 +315,19 @@ def test_cache_replays_without_any_client(tmp_path):
         replay.complete(retention.build_request(make_facts(customer_id=999)))
 
 
+def test_a_retry_replays_after_the_cache_is_saved_and_reloaded(tmp_path):
+    # The retry prompt quotes the first answer verbatim: saving must not reorder its keys.
+    facts, path = make_facts(), tmp_path / "cache.jsonl"
+    cache = llm.ResponseCache(path)
+    live = CachedClient(
+        cache, live=FakeClient(good_answer(headline="Offer 5% off."), good_answer())
+    )
+    assert retention.recommend(facts, live).source == "llm_retry"
+    cache.save()
+    replayed = retention.recommend(facts, CachedClient(llm.ResponseCache(path)))
+    assert replayed.source == "llm_retry" and replayed.headline == good_answer()["headline"]
+
+
 def test_cache_key_changes_with_the_prompt_the_schema_and_the_model():
     facts = make_facts()
     base = retention.build_request(facts)
