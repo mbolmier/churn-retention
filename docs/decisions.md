@@ -214,3 +214,65 @@ Chaque décision : ce qu'on a choisi, les alternatives écartées, pourquoi. Les
   - Déduire aussi les remises (code `D`, 13,8 k£ sur 52 clients) et les autres ajustements : hors du choix de Martin, et faible.
 - **Pourquoi.** La valeur d'un client doit être ce qu'il a réellement payé : une commande annulée le jour même ne protège aucun chiffre d'affaires. Corriger seulement la valeur règle le chiffre faux de la courbe de gain sans toucher au modèle déjà relu et évalué.
 - **Limite assumée.** Les lignes « Manual » de vente (code `M` sur une facture normale : 688 lignes après dédoublonnage, 443 clients) ne sont pas ajoutées à la valeur, alors que les annulations « Manual » en sont retirées. La valeur est donc un peu prudente quand un client a les deux dans la fenêtre : au test, 4 clients, 646 £ au plus.
+
+## D-022 — Couche LLM : le code décide qui contacter, le LLM choisit l'action permise et rédige la fiche
+
+- **Décision.**
+  - **Qui contacter, et par quel canal.** C'est le code qui le décide, avec la règle du gain espéré (D-020, scénario central) :
+    - un appel n'est permis que si son gain espéré est positif ;
+    - sinon, un e-mail est permis si la probabilité calibrée atteint le seuil figé en D-017 (0,37) ;
+    - sinon, aucune action, et le LLM n'est pas appelé.
+  - **Catalogue fermé, sans aucune remise** (cohérent avec l'appel seul choisi en D-020) :
+    - `reactivation_call` : appel à un habitué ;
+    - `second_order_call` : appel d'accueil à un client à un seul jour d'achat ;
+    - `service_recovery_call` : appel qualité, permis seulement si le client a des annulations ;
+    - `reorder_reminder_email` ;
+    - `no_action`.
+  - **Rôle du LLM.** Il reçoit une fiche de faits : probabilité, valeur nette des 90 jours (D-021), gain espéré d'un appel, nouveau client ou habitué, pays, les 3 facteurs SHAP qui augmentent le risque et les 3 qui le réduisent (D-019, effet de saison à part). Il choisit l'action parmi celles permises et écrit, en anglais, une phrase de synthèse, 1 à 3 raisons qui citent chacune un facteur de la fiche, et 2 ou 3 points à aborder.
+  - **Référence.** Une règle simple sert de point de comparaison et de texte de repli : appel qualité si une annulation figure parmi les facteurs de risque, sinon l'appel du segment.
+- **Alternatives.** Laisser le LLM décider qui appeler (il dépenserait le budget sans chiffrage) ; une remise volume (option B de D-020, écartée par Martin) ; des textes entièrement fixes, sans LLM.
+- **Pourquoi.** La décision qui coûte de l'argent reste calculée, testée et défendable avec les hypothèses de Martin. Le LLM n'intervient que là où il apporte quelque chose : relier les facteurs d'un client à une raison et à une conversation concrète pour le commercial. Le choix d'action n'est réel que pour les clients qui ont deux appels permis (environ un tiers des appels au test) ; pour les autres, la valeur du LLM est dans le texte, et la règle de référence permet de le dire honnêtement.
+- **Statut.** Le catalogue a été proposé à Martin le 2026-11-25 ; il est à confirmer avant la fusion (décision métier).
+
+## D-023 — Fournisseur : Claude via Claude Code et l'abonnement de Martin, réponses versionnées en cache (choix de Martin)
+
+- **Décision.**
+  - **Comment le modèle est appelé.** Claude Opus 5.5 (`claude-opus-5-5`, effort `low`) est appelé par la commande `claude -p --json-schema` de Claude Code, en mode script, avec l'abonnement de Martin, sans clé API. Aucun outil, aucun serveur MCP ni session enregistrée, et l'appel se fait depuis un dossier temporaire vide : aucune instruction locale (CLAUDE.md) n'entre dans le prompt.
+  - **Le cache.** Chaque réponse est enregistrée dans `llm_cache/retention.jsonl`, versionné dans le dépôt. La clé est l'empreinte SHA-256 du modèle, du prompt système, de la fiche et du schéma. Toute modification de l'un d'eux fait donc redemander la réponse. Après une exécution complète, les réponses devenues inutiles sont retirées.
+  - **Rejouer sans connexion.** La CI, l'appli en ligne et toute personne qui clone le dépôt rejouent le cache sans connexion ni clé. Un client absent du cache reçoit le texte de repli, marqué comme tel.
+  - **Changer de fournisseur** revient à écrire une classe avec une méthode `complete`.
+- **Alternatives** (proposées à Martin avec leurs coûts) : Gemini Flash-Lite en offre gratuite ; Claude Haiku 5.5 par l'API, environ 0,30 $ pour l'étape ; un modèle ouvert en local avec Ollama.
+- **Pourquoi.**
+  - **Le choix.** C'est celui de Martin : il a un abonnement Claude Max dont il veut utiliser les jetons plutôt que de payer une API en plus.
+  - **Ce que les conditions permettent.** La documentation de Claude Code réserve la connexion par abonnement à « l'usage ordinaire de Claude Code ». Elle permet explicitement à un utilisateur de se connecter au binaire Claude Code non modifié avec son propre abonnement. Elle interdit en revanche de faire passer par un abonnement les requêtes d'autres utilisateurs. Ici, c'est Martin qui lance le binaire officiel sur sa machine, pour son projet, pour environ 200 réponses. L'appli publique ne fait jamais d'appel : elle lit le cache.
+  - **Le modèle.** Opus 5.5 en effort bas : 5 à 7 secondes par réponse au premier essai, et des justifications précises.
+  - **Le cache.** Il rend la démo reproductible et gratuite, et il protège contre les changements de modèle.
+- **Limites assumées.**
+  - Le mode script de Claude Code est pensé pour un développeur, pas pour un service : en production, on passerait par l'API avec une clé et le SDK officiel.
+  - La documentation annonce que `--bare` (qui exige une clé API) deviendra le mode par défaut de `-p` : il faudra alors adapter la commande.
+  - Les réponses du LLM ne sont pas déterministes : seul le cache garantit qu'on relit les mêmes.
+
+## D-024 — Garde-fous vérifiés en code et petite évaluation sur échantillons fixes
+
+- **Décision.**
+  - **Garde-fous, appliqués à chaque réponse, en plus du schéma JSON envoyé au modèle** (dont les listes fermées limitent déjà l'action et les facteurs) :
+    - champs et types exacts ;
+    - action permise ;
+    - facteurs connus et distincts, dont au moins un facteur qui augmente le risque ;
+    - longueurs maximales ;
+    - aucune remise ni concession commerciale (liste de motifs : discount, voucher, free shipping, % off…) ;
+    - aucun chiffre absent de la fiche, séparateurs de milliers ignorés.
+
+    Une réponse rejetée est redemandée une fois avec la liste des problèmes. Si elle est encore rejetée, elle est remplacée par un texte déterministe construit à partir des faits ; un test vérifie que ce texte passe lui-même tous les garde-fous.
+  - **Évaluation** (`uv run python -m churn.llm_eval`, rapport `docs/llm_evaluation.md`), sur trois échantillons tirés avec une graine fixe :
+    - **mise au point** : 16 clients de la coupure de validation, seuls regardés pendant l'écriture du prompt ;
+    - **évaluation** : 50 clients de la coupure de test, stratifiés par groupe (appel nouveau client, appel habitué, appel avec annulations, e-mail), lus une fois avec le prompt figé ;
+    - **démo** : les 150 clients de la coupure de score au plus fort gain espéré d'un appel (100 appels, 50 e-mails).
+  - **Mesures** : réponses acceptées du premier coup, après la relance ou remplacées ; règles enfreintes au premier essai ; accord avec la règle de référence quand deux appels sont permis ; jetons et durée. La qualité des textes passe par une grille de relecture humaine de 10 réponses, à remplir par Martin.
+- **Alternatives.** Un LLM juge (un second modèle qui note le premier : coût, et un biais difficile à mesurer) ; l'évaluation directement sur le test (on réglerait le prompt sur les chiffres publiés) ; aucun garde-fou (on ferait confiance au modèle).
+- **Pourquoi.** Les erreurs graves d'un texte commercial sont vérifiables en code : une remise non prévue, un chiffre inventé, une action hors budget. On les bloque donc avant qu'un commercial ne les lise. Mettre au point sur la validation et mesurer sur le test reprend la discipline de l'étape 5, même si aucun label n'est utilisé : l'évaluation ne mesure pas le churn, seulement le respect des règles.
+- **Limites assumées.**
+  - Seuls les chiffres écrits en chiffres sont contrôlés.
+  - Un fait inventé sans chiffre n'est vu que par la relecture humaine.
+  - Le cache ne couvre que ces échantillons.
+  - L'effet réel d'une action sur la rétention n'est pas mesuré : il faudrait un groupe témoin.
