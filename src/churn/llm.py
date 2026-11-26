@@ -213,7 +213,9 @@ class ResponseCache:
                 ),
             )
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            lines = [json.dumps(e, sort_keys=True, ensure_ascii=False) for e in entries]
+            # Key order kept as received: a retry prompt quotes the previous answer verbatim,
+            # so re-ordering its keys would change the retry's hash and break the replay.
+            lines = [json.dumps(e, ensure_ascii=False) for e in entries]
             self.path.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
         return self.path
 
