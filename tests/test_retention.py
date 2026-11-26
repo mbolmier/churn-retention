@@ -12,7 +12,7 @@ from test_explain import fitted  # noqa: F401  (fixture: a small fitted model an
 from churn import config, llm, retention
 from churn.llm import CachedClient, CacheMiss, ClaudeCodeClient, LLMError, LLMResponse
 from churn.modeling import LABEL
-from churn.retention import CustomerFacts, Factor, check_answer, violation_types
+from churn.retention import NOT_AVAILABLE, CustomerFacts, Factor, check_answer, violation_types
 
 THRESHOLD = 0.37
 
@@ -30,6 +30,7 @@ def make_facts(allowed=("reactivation_call", "service_recovery_call"), **changes
         "raising": (
             Factor("recency_days", "days since last purchase", "45"),
             Factor("cancellation_rate_180d", "cancelled / bought, last 180 days", "35%"),
+            Factor("overdue_ratio", "days since last purchase / usual gap", NOT_AVAILABLE),
         ),
         "lowering": (Factor("sales_180d", "revenue, last 180 days (GBP)", "£2,468"),),
         "season_effect": -0.4,
@@ -44,9 +45,14 @@ def good_answer(**changes) -> dict:
         "reasons": [
             {
                 "factor": "cancellation_rate_180d",
+                "effect": "raises risk",
                 "explanation": "35% of what they bought in 180 days was cancelled.",
             },
-            {"factor": "recency_days", "explanation": "No order for 45 days."},
+            {
+                "factor": "recency_days",
+                "effect": "raises risk",
+                "explanation": "No order for 45 days.",
+            },
         ],
         "talking_points": [
             "Ask what went wrong with the cancelled orders.",
@@ -164,12 +170,32 @@ def test_numbers_are_matched_whatever_the_thousands_separator():
         ({"talking_points": ["Give them 10% off.", "Ask about stock."]}, "concession"),
         ({"action": "reorder_reminder_email"}, "action_not_allowed"),
         (
-            {"reasons": [{"factor": "n_invoices_90d", "explanation": "Few invoices."}]},
+            {
+                "reasons": [
+                    {"factor": "n_invoices_90d", "effect": "raises risk", "explanation": "Few."}
+                ]
+            },
             "unknown_factor",
         ),
         (
-            {"reasons": [{"factor": "sales_180d", "explanation": "Strong revenue."}]},
+            {"reasons": [{"factor": "sales_180d", "effect": "lowers risk", "explanation": "Big."}]},
             "no_risk_factor",
+        ),
+        (
+            {
+                "reasons": [
+                    {"factor": "recency_days", "effect": "lowers risk", "explanation": "Ok."}
+                ]
+            },
+            "wrong_effect",
+        ),
+        (
+            {
+                "reasons": [
+                    {"factor": "overdue_ratio", "effect": "raises risk", "explanation": "No gap."}
+                ]
+            },
+            "unavailable_factor",
         ),
         ({"headline": " ".join(["word"] * 26)}, "too_long"),
         ({"talking_points": ["Only one point."]}, "schema"),
@@ -186,13 +212,23 @@ def test_each_broken_rule_is_caught(changes, expected):
         "not json",
         "[1, 2]",
         json.dumps({"action": "reactivation_call"}),
-        json.dumps(good_answer(reasons=[{"factor": 1, "explanation": "x"}])),
+        json.dumps(
+            good_answer(reasons=[{"factor": 1, "effect": "raises risk", "explanation": "x"}])
+        ),
+        json.dumps(good_answer(reasons=[{"factor": "recency_days", "explanation": "x"}])),
         json.dumps({**good_answer(), "discount": "5%"}),
     ],
 )
 def test_malformed_answers_are_schema_violations(text):
     answer, violations = check_answer(text, make_facts())
     assert answer is None and violation_types(violations) == ["schema"]
+
+
+def test_factors_without_a_value_cannot_be_cited():
+    facts = make_facts()
+    reason = retention.response_schema(facts)["properties"]["reasons"]["items"]
+    assert "overdue_ratio" in facts.factor_names
+    assert "overdue_ratio" not in reason["properties"]["factor"]["enum"]
 
 
 def test_the_template_always_passes_the_guardrails():
