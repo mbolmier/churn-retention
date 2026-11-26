@@ -55,7 +55,7 @@ cols = st.columns(4)
 cols[0].metric("Active customers", f"{summary['customers']:,}")
 cols[1].metric("Calls worth their cost", f"{calls:,}")
 cols[2].metric("Restocking emails", f"{summary['actions']['reorder_reminder_email']:,}")
-cols[3].metric("Mean churn probability", f"{summary['mean_churn_probability']:.0%}")
+cols[3].metric("Mean churn risk", f"{summary['mean_churn_probability']:.0%}")
 st.info(
     f"December effect: the model saw one December cutoff in training "
     f"({', '.join(season['training_cutoffs_same_month'])}), when "
@@ -121,36 +121,37 @@ c = scores.get(customer_id)
 rec = c["recommendation"]
 
 st.subheader(f"Customer {customer_id}: {ACTION_LABELS[rec['action']]}")
-left, right = st.columns([2, 3])
-with left:
-    st.metric("Churn probability, next 90 days", f"{c['churn_probability']:.0%}")
-    st.metric("Net revenue, last 90 days", money(c["net_sales_90d"]))
-    st.metric("Expected net gain of a call", f"£{c['call_gain']:,.2f}")
-    st.caption(f"{c['segment'].capitalize()}, {c['country']}.")
-with right:
-    factors = [{**f, "effect": "raises risk"} for f in c["factors_raising_risk"]] + [
-        {**f, "effect": "lowers risk"} for f in c["factors_lowering_risk"]
-    ]
-    if factors:
-        chart_data = pd.DataFrame(factors).assign(
-            label=lambda d: d["description"] + " = " + d["value"]
+metrics = st.columns(3)
+metrics[0].metric("Churn risk, next 90 days", f"{c['churn_probability']:.0%}")
+metrics[1].metric("Net revenue, last 90 days", money(c["net_sales_90d"]))
+metrics[2].metric("Expected net gain of a call", f"£{c['call_gain']:,.2f}")
+st.caption(f"{c['segment'].capitalize()}, {c['country']}.")
+factors = [{**f, "effect": "raises risk"} for f in c["factors_raising_risk"]] + [
+    {**f, "effect": "lowers risk"} for f in c["factors_lowering_risk"]
+]
+if factors:
+    chart_data = pd.DataFrame(factors).assign(label=lambda d: d["description"] + " = " + d["value"])
+    chart = (
+        alt.Chart(chart_data)
+        .mark_bar()
+        .encode(
+            x=alt.X("contribution:Q", title="SHAP contribution (log-odds)"),
+            y=alt.Y(
+                "label:N",
+                sort="-x",
+                title=None,
+                axis=alt.Axis(labelLimit=320, labelOverlap=False),
+            ),
+            color=alt.Color(
+                "effect:N",
+                scale=alt.Scale(domain=["raises risk", "lowers risk"], range=[RED, BLUE]),
+                legend=alt.Legend(orient="top", title=None),
+            ),
+            tooltip=["description", "value", "effect"],
         )
-        chart = (
-            alt.Chart(chart_data)
-            .mark_bar()
-            .encode(
-                x=alt.X("contribution:Q", title="SHAP contribution (log-odds)"),
-                y=alt.Y("label:N", sort="-x", title=None),
-                color=alt.Color(
-                    "effect:N",
-                    scale=alt.Scale(domain=["raises risk", "lowers risk"], range=[RED, BLUE]),
-                    legend=alt.Legend(orient="bottom", title=None),
-                ),
-                tooltip=["description", "value", "effect"],
-            )
-            .properties(height=240, title="Why the model sees this risk (season effect apart)")
-        )
-        st.altair_chart(chart, width="stretch")
+        .properties(height=alt.Step(34), title="SHAP factors, season apart")
+    )
+    st.altair_chart(chart, width="stretch", height="content")
 
 st.markdown(f"**{rec['headline']}**")
 for reason in rec["reasons"]:
