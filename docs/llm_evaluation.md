@@ -32,9 +32,9 @@ D-022 to D-024 in [decisions.md](decisions.md).
 |---|---|---|---|---|
 | customers | 16 | 50 | 50 | 150 |
 | accepted on the first answer | 16 | 48 | 49 | 149 |
-| accepted after one retry | 0 | 0 | 0 | 0 |
+| accepted after one retry | 0 | 2 | 1 | 1 |
 | template: still rejected | 0 | 0 | 0 | 0 |
-| template: no LLM answer | 0 | 2 | 1 | 1 |
+| template: no LLM answer | 0 | 0 | 0 | 0 |
 | first answers breaking: invented_number | 0 | 0 | 0 | 0 |
 | first answers breaking: concession | 0 | 0 | 0 | 0 |
 | first answers breaking: action_not_allowed | 0 | 0 | 0 | 0 |
@@ -44,10 +44,10 @@ D-022 to D-024 in [decisions.md](decisions.md).
 | first answers breaking: wrong_effect | 0 | 0 | 0 | 0 |
 | first answers breaking: too_long | 0 | 2 | 1 | 1 |
 | first answers breaking: schema | 0 | 0 | 0 | 0 |
-| choice between two calls: same as the rule | 4 / 4 | 10 / 11 | 10 / 11 | 40 / 41 |
-| median input tokens per answer | 3,125.5 | 3,127 | 3,151 | 3,127 |
-| median output tokens per answer | 445 | 455 | 968 | 451 |
-| median seconds per answer | 5.49 | 5.5 | 5.13 | 5.59 |
+| choice between two calls: same as the rule | 4 / 4 | 11 / 12 | 11 / 12 | 41 / 42 |
+| median input tokens per answer | 3,125.5 | 3,127.5 | 3,151 | 3,127 |
+| median output tokens per answer | 445 | 455 | 968 | 452 |
+| median seconds per answer | 5.49 | 5.48 | 5.13 | 5.59 |
 
 Rates, not just counts: eval: 2 of 50 first answers broke a rule (95% interval 0.5% to 13.7%); control: 1 of 50 first answers broke a rule (95% interval 0.1% to 10.6%); demo: 1 of 150 first answers broke a rule (95% interval 0.0% to 3.7%). A group of 12 customers with no broken rule only
 says its rate is below 26%.
@@ -58,12 +58,12 @@ allowed two calls. Disagreeing with it is not an error in itself: the cases are 
 
 ### Answers rejected at first (eval)
 
-- Customer 14542 (template): too_long: headline over 25 words
-- Customer 16938 (template): too_long: headline over 25 words
+- Customer 14542 (llm_retry): too_long: headline over 25 words
+- Customer 16938 (llm_retry): too_long: headline over 25 words
 
 ### Answers rejected at first (control, claude-haiku-5-5)
 
-- Customer 13081 (template): too_long: headline over 25 words
+- Customer 13081 (llm_retry): too_long: headline over 25 words
 
 ### Choices different from the rule (eval)
 
@@ -229,19 +229,19 @@ Answer:
   "headline": "New Belgian customer with one purchase day and a £579 first order: send a personal restocking email to secure a second order.",
   "reasons": [
     {
+      "factor": "n_purchase_days_180d",
       "effect": "raises risk",
-      "explanation": "Only 1 purchase day in the last 180 days, so no reordering habit exists yet and the customer may not come back without a nudge.",
-      "factor": "n_purchase_days_180d"
+      "explanation": "Only 1 purchase day in the last 180 days, so no reordering habit exists yet and the customer may not come back without a nudge."
     },
     {
+      "factor": "avg_invoice_value_180d",
       "effect": "lowers risk",
-      "explanation": "An average invoice of £579 shows a serious business buyer, which makes a second order worth pursuing.",
-      "factor": "avg_invoice_value_180d"
+      "explanation": "An average invoice of £579 shows a serious business buyer, which makes a second order worth pursuing."
     },
     {
+      "factor": "recency_days",
       "effect": "lowers risk",
-      "explanation": "The last purchase was only 13 days ago, so the first order is still fresh and a reminder now comes at a good time.",
-      "factor": "recency_days"
+      "explanation": "The last purchase was only 13 days ago, so the first order is still fresh and a reminder now comes at a good time."
     }
   ],
   "talking_points": [
