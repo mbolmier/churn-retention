@@ -32,5 +32,50 @@ jobs:
       - name: Check formatting
         run: uv run ruff format --check .
 
+      - name: Check that app/requirements.txt matches uv.lock
+        run: |
+          uv export --locked --only-group app --format requirements-txt -o app/requirements.txt
+          git diff --exit-code app/requirements.txt
+
       - name: Test
         run: uv run pytest
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build the serving image
+        run: docker build -t churn-retention:ci .
+
+      - name: Image size
+        run: docker image ls churn-retention:ci
+
+      - name: Start the API and the app
+        run: |
+          docker run -d --name api -p 8000:8000 churn-retention:ci \
+            uvicorn churn.api:app --host 0.0.0.0 --port 8000
+          docker run -d --name app -p 8501:8501 churn-retention:ci
+
+      - name: Wait until both answer
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8000/health && curl -fsS http://127.0.0.1:8501/_stcore/health; then
+              exit 0
+            fi
+            sleep 2
+          done
+          exit 1
+
+      - name: Smoke test the API
+        run: |
+          curl -fsS "http://127.0.0.1:8000/customers?limit=3"
+          top=$(curl -fsS "http://127.0.0.1:8000/customers?limit=1" | python3 -c "import json, sys; print(json.load(sys.stdin)[0]['customer_id'])")
+          curl -fsS "http://127.0.0.1:8000/customers/${top}" | python3 -c "import json, sys; print(json.load(sys.stdin)['recommendation']['headline'])"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/customers/1)" = 404
+
+      - name: Container logs
+        if: always()
+        run: |
+          docker logs api
+          docker logs app
