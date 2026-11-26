@@ -19,3 +19,8 @@ RAW_TABLE = "raw.online_retail"
 
 DOCS_DIR = PROJECT_ROOT / "docs"
 DBT_DIR = PROJECT_ROOT / "dbt"
+
+# LLM answers, versioned in the repository so the demo runs without a login or key (D-023).
+LLM_CACHE_PATH = Path(
+    os.environ.get("CHURN_LLM_CACHE", PROJECT_ROOT / "llm_cache" / "retention.jsonl")
+)
