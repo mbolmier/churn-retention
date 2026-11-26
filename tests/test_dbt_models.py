@@ -77,6 +77,15 @@ def raw_rows() -> list[dict]:
     ]
     # Customer 6 buys on a cutoff day, at midnight: it belongs to the label window only.
     rows += [line("6001", 6, "2011-03-20"), line("6002", 6, "2011-04-01", hour=0)]
+    # Manual cancellation lines (stock code M): dropped by staging as non-products, but
+    # subtracted from the customer value (D-021). Customer 3 before the 04-01 cutoff (and a
+    # copy in the other sheet), customer 4 after the 05-01 cutoff, larger than its sales.
+    manual_3 = line("C3003", 3, "2011-03-25", quantity=-1, price=5.0, code="M")
+    rows += [
+        manual_3,
+        {**manual_3, "source_sheet": "B"},
+        line("C4004", 4, "2011-05-25", quantity=-1, price=100.0, code="M"),
+    ]
     # Noise that staging must remove.
     rows += [
         {**rows[1], "source_row": 1},  # exact copy in the same sheet
@@ -123,7 +132,8 @@ def row(df: pd.DataFrame, customer: int, cutoff: str) -> pd.Series:
 
 def test_staging_applies_the_cleaning_rules(warehouse: Path) -> None:
     stg = query(warehouse, "SELECT * FROM staging.stg_transactions")
-    assert len(stg) == 19  # 25 raw rows - 2 copies - POST - no customer - adjustment - free line
+    # 28 raw rows - 2 copies - POST - no customer - adjustment - free line - 3 Manual lines
+    assert len(stg) == 19
     assert set(stg["customer_id"]) == {1, 2, 3, 4, 6}
     assert stg["is_cancellation"].sum() == 3
 
@@ -202,6 +212,27 @@ def test_cancellations_count_at_their_own_date(warehouse: Path) -> None:
     assert row(df, 1, "2011-06-01")["n_cancelled_invoices_180d"] == 1
 
 
+def test_manual_cancellations_are_kept_apart_and_deduplicated(warehouse: Path) -> None:
+    manual = query(warehouse, "SELECT * FROM staging.stg_manual_cancellations")
+    assert sorted(manual["invoice"]) == ["C3003", "C4004"]  # the copy is removed
+    stg = query(warehouse, "SELECT invoice FROM staging.stg_transactions")
+    assert not set(stg["invoice"]) & {"C3003", "C4004"}
+
+
+def test_customer_value_is_net_of_every_cancellation(warehouse: Path) -> None:
+    df = dataset(warehouse)
+    # Customer 3 at 04-01: 20 bought, 8 cancelled (product), 5 cancelled (Manual).
+    one_timer = row(df, 3, "2011-04-01")
+    assert one_timer["sales_90d"] == 20.0
+    assert one_timer["net_sales_90d"] == 20.0 - 8.0 - 5.0
+    # Customer 4: the Manual line of 05-25 is after the 05-01 cutoff, so not subtracted...
+    assert row(df, 4, "2011-05-01")["net_sales_90d"] == 20.0
+    # ...and at 06-01 it exceeds the net sales: the value is floored at 0.
+    assert row(df, 4, "2011-06-01")["net_sales_90d"] == 0.0
+    assert (df["net_sales_90d"] >= 0).all()
+    assert (df["net_sales_90d"] <= df["sales_90d"]).all()
+
+
 def test_country_is_taken_at_the_cutoff(warehouse: Path) -> None:
     df = dataset(warehouse)
     assert row(df, 4, "2011-05-01")["is_uk"]  # the move to France happens on 05-20
@@ -217,16 +248,17 @@ def test_features_do_not_change_when_future_data_is_removed(
     past_rows = [r for r in raw_rows() if r["invoice_date"] < ts(cutoff)]
     truncated = build_warehouse(tmp_path / "warehouse.duckdb", past_rows)
     run_dbt(
-        ["run", "--select", "+customer_features"],
+        ["run", "--select", "+customer_features", "+customer_value"],
         warehouse=truncated,
         dbt_vars=DBT_VARS,
         work_dir=tmp_path,
     )
-    sql = f"""
-        SELECT * FROM marts.customer_features
-        WHERE cutoff_date = DATE '{cutoff}' ORDER BY customer_id
-    """
-    full = query(warehouse, sql)
-    past_only = query(truncated, sql)
-    assert len(full) > 0
-    pd.testing.assert_frame_equal(full, past_only)
+    for table in ("customer_features", "customer_value"):
+        sql = f"""
+            SELECT * FROM marts.{table}
+            WHERE cutoff_date = DATE '{cutoff}' ORDER BY customer_id
+        """
+        full = query(warehouse, sql)
+        past_only = query(truncated, sql)
+        assert len(full) > 0
+        pd.testing.assert_frame_equal(full, past_only)
