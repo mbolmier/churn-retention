@@ -25,6 +25,10 @@ dependencies = [
 requires = ["uv_build>=0.13.5,<0.14.0"]
 build-backend = "uv_build"
 
+[tool.uv]
+# `uv sync` installs everything; the image and the online demo install only the app group.
+default-groups = ["dev", "app"]
+
 [tool.uv.build-backend]
 module-name = "churn"
 
@@ -41,7 +45,14 @@ testpaths = ["tests"]
 addopts = "-ra"
 
 [dependency-groups]
+app = [
+    "fastapi>=0.165.0",
+    "pyarrow>=26.0.1",
+    "streamlit>=1.67.0",
+    "uvicorn>=0.54.0",
+]
 dev = [
+    "httpx2>=2.16.2",
     "pytest>=9.2.0",
     "ruff>=0.17.6",
 ]

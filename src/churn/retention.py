@@ -98,10 +98,20 @@ class Factor:
     feature: str
     description: str
     value: str
+    contribution: float = 0.0  # SHAP, log-odds: for charts, never shown to the LLM
 
     @property
     def available(self) -> bool:
         return self.value != NOT_AVAILABLE
+
+    def shown(self, effect: str) -> dict:
+        """The factor as the fact sheet lists it."""
+        return {
+            "feature": self.feature,
+            "description": self.description,
+            "value": self.value,
+            "effect": effect,
+        }
 
 
 @dataclass(frozen=True)
@@ -153,8 +163,8 @@ class CustomerFacts:
             "net_revenue_last_90_days": money(self.value_90d),
             "expected_net_gain_of_a_call": money(self.call_gain),
             "allowed_actions": list(self.allowed),
-            "factors_raising_risk": [{**vars(f), "effect": RAISES} for f in self.raising],
-            "factors_lowering_risk": [{**vars(f), "effect": LOWERS} for f in self.lowering],
+            "factors_raising_risk": [f.shown(RAISES) for f in self.raising],
+            "factors_lowering_risk": [f.shown(LOWERS) for f in self.lowering],
             "season_effect": f"the season of this cutoff {season} the risk of every customer; "
             "it is not specific to this customer",
         }
@@ -178,7 +188,12 @@ def build_facts(model: ChurnModel, df: pd.DataFrame) -> list[CustomerFacts]:
             season = float(rows["season_effect"].iloc[0])
             for r in rows.sort_values("rank").itertuples():
                 factors[r.direction].append(
-                    Factor(r.feature, r.label, format_value(r.feature, r.value))
+                    Factor(
+                        r.feature,
+                        r.label,
+                        format_value(r.feature, r.value),
+                        round(float(r.contribution), 4),
+                    )
                 )
         facts.append(
             CustomerFacts(
