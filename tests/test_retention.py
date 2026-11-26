@@ -155,6 +155,12 @@ def test_a_faithful_answer_passes():
     assert violations == [] and answer["action"] == "service_recovery_call"
 
 
+def test_the_cutoff_date_is_not_a_source_of_numbers():
+    # 2011-09-01 contains a 9 and a 1: neither may be written as a fact.
+    _, violations = check_answer(json.dumps(good_answer(headline="Ordered 9 times.")), make_facts())
+    assert "invented_number" in violation_types(violations)
+
+
 def test_numbers_are_matched_whatever_the_thousands_separator():
     text = good_answer(headline="Revenue of £2468 over 180 days is worth protecting.")
     assert check_answer(json.dumps(text), make_facts())[1] == []
@@ -316,6 +322,19 @@ def test_cache_key_changes_with_the_prompt_the_schema_and_the_model():
     assert retention.build_request(make_facts(churn_probability=0.63)).key != base.key
     assert retention.build_request(make_facts(allowed=("reactivation_call",))).key != base.key
     assert retention.build_request(facts, model="claude-haiku-5-5").key != base.key
+    effort = llm.LLMRequest(base.system, base.user, base.schema, base.model, effort="high")
+    assert effort.key != base.key
+
+
+def test_unused_answers_are_archived_not_deleted(tmp_path):
+    cache = llm.ResponseCache(tmp_path / "cache.jsonl")
+    live = CachedClient(cache, live=FakeClient(good_answer(), good_answer()))
+    kept, old = (retention.build_request(make_facts(customer_id=i)) for i in (1, 2))
+    live.complete(kept)
+    live.complete(old)
+    assert cache.archive_unused({kept.key}, tmp_path / "stale.jsonl") == 1
+    assert cache.get(kept.key) and cache.get(old.key) is None
+    assert llm.ResponseCache(tmp_path / "stale.jsonl").get(old.key)
 
 
 def test_claude_code_client_reads_the_structured_output(monkeypatch):
@@ -334,6 +353,8 @@ def test_claude_code_client_reads_the_structured_output(monkeypatch):
     cmd, kwargs = calls[0]
     assert cmd[:2] == ["claude", "-p"] and "--json-schema" in cmd and "--bare" not in cmd
     assert cmd[cmd.index("--tools") + 1] == ""
+    assert "--setting-sources=project,local" in cmd  # no user settings, no ~/.claude/CLAUDE.md
+    assert cmd[cmd.index("--effort") + 1] == "low"
     assert kwargs["input"].startswith("Fact sheet:")  # the prompt goes through stdin
     assert "CLAUDECODE" not in kwargs["env"]
 

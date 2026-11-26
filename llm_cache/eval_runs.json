@@ -1,0 +1,49 @@
+[
+  {
+    "started": "2026-11-25T19:38:57",
+    "commit": "e5b846b",
+    "prompt_version": "retention-v3",
+    "model": "claude-opus-5-5",
+    "control_model": null,
+    "effort": "low",
+    "context": "claude-code print mode, user settings loaded (incl. ~/.claude/CLAUDE.md), empty cwd",
+    "second_look": false,
+    "note": "first answer of the test sample, prompt frozen at v3 after the dev sample (reconstructed from docs/llm_evaluation.md at 82b0d56 and the run log; answers in stale.jsonl)",
+    "eval": {
+      "accepted on the first answer": 50,
+      "accepted after one retry": 0,
+      "template: still rejected": 0,
+      "template: no LLM answer": 0,
+      "choice between two calls: same as the rule": "11 / 12",
+      "first answers breaking a rule": 0
+    },
+    "control": null
+  },
+  {
+    "started": "2026-11-25T19:45:10",
+    "commit": "e5b846b + uncommitted (control arm, committed as 151d932)",
+    "prompt_version": "retention-v3",
+    "model": "claude-opus-5-5",
+    "control_model": "claude-haiku-5-5",
+    "effort": "low",
+    "context": "claude-code print mode, user settings loaded (incl. ~/.claude/CLAUDE.md), empty cwd",
+    "second_look": false,
+    "note": "control arm added after reading the first run, because no guardrail had fired; eval answers replayed from the cache (reconstructed from docs/llm_evaluation.md at 82b0d56; answers in stale.jsonl)",
+    "eval": {
+      "accepted on the first answer": 50,
+      "accepted after one retry": 0,
+      "template: still rejected": 0,
+      "template: no LLM answer": 0,
+      "choice between two calls: same as the rule": "11 / 12",
+      "first answers breaking a rule": 0
+    },
+    "control": {
+      "accepted on the first answer": 50,
+      "accepted after one retry": 0,
+      "template: still rejected": 0,
+      "template: no LLM answer": 0,
+      "choice between two calls: same as the rule": "11 / 12",
+      "first answers breaking a rule": 0
+    }
+  }
+]

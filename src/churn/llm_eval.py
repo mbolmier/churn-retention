@@ -1,23 +1,30 @@
 """Evaluation of the retention LLM layer on small fixed samples (decision D-024).
 
-Three samples, drawn with a fixed seed:
-- ``dev``: validation cutoff (2011-06-01), used to write and adjust the prompt;
-- ``eval``: test cutoff (2011-09-01), answered once with the frozen prompt: the reported numbers;
+Samples, drawn with a fixed seed:
+- ``dev``: validation cutoff (2011-06-01), the only one asked live while writing the prompt;
+- ``eval``: test cutoff (2011-09-01), answered with the frozen prompt: the reported numbers;
+- ``control``: the eval customers with a smaller model, to see if the guardrails ever fire;
 - ``demo``: scoring cutoff (2011-12-10), the customers the app shows first (highest call gain).
 
-The checks are automatic (guardrails, agreement with a simple rule); the usefulness of the
-texts is left to a human review sheet. No label is read: the LLM layer is not a churn model.
+The code enforces the protocol: a live run asks Claude for the dev sample only unless
+``--final`` is given; every final run is logged in ``llm_cache/eval_runs.json``; a prompt
+version different from the one the test sample was first answered with is refused without
+``--second-look``. The checks are automatic (guardrails, agreement with a simple rule); the
+usefulness of the texts is left to a human review. No label is read.
 
 Usage:
-    uv run python -m churn.llm_eval              # replays the versioned cache (no login, no key)
-    uv run python -m churn.llm_eval --live       # asks Claude for missing answers (login)
+    uv run python -m churn.llm_eval                  # replays the versioned cache (no login)
+    uv run python -m churn.llm_eval --live           # prompt work: asks Claude for dev only
+    uv run python -m churn.llm_eval --live --final   # frozen prompt: eval, control and demo too
 """
 
 import argparse
 import json
 import logging
+import subprocess
 from collections import Counter
 from collections.abc import Sequence
+from datetime import datetime
 from pathlib import Path
 
 import joblib
@@ -26,7 +33,14 @@ import pandas as pd
 
 from churn import config
 from churn.audit import to_markdown
-from churn.llm import DEFAULT_EFFORT, DEFAULT_MODEL, CachedClient, ClaudeCodeClient, ResponseCache
+from churn.llm import (
+    DEFAULT_EFFORT,
+    DEFAULT_MODEL,
+    GENERATION_CONTEXT,
+    CachedClient,
+    ClaudeCodeClient,
+    ResponseCache,
+)
 from churn.modeling import load_split
 from churn.retention import (
     PROMPT_VERSION,
@@ -44,6 +58,8 @@ from churn.train import MODEL_PATH
 log = logging.getLogger(__name__)
 
 REPORT_PATH = config.DOCS_DIR / "llm_evaluation.md"
+RUNS_PATH = config.LLM_CACHE_PATH.parent / "eval_runs.json"
+STALE_PATH = config.LLM_CACHE_PATH.parent / "stale.jsonl"  # answers of older prompts, kept
 SEED = 7
 SAMPLES = {
     "dev": (
@@ -81,6 +97,7 @@ REVIEW_SIZE = 10
 # Same eval customers with a smaller model: shows the guardrails fire on real answers.
 CONTROL_MODEL = "claude-haiku-5-5"
 COLUMNS = ("dev", "eval", "control", "demo")
+FINAL = ("eval", "control", "demo")  # asked live only with --final
 
 
 def group_of(facts: CustomerFacts) -> str:
@@ -150,22 +167,83 @@ def _median(values) -> float | str:
     return float(np.median(values)) if values else "n/a"
 
 
-def run_samples(model, client, workers: int = 4) -> dict[str, tuple[list, list]]:
+def run_samples(model, clients: dict, workers: int = 4) -> dict[str, tuple[list, list]]:
+    """Answers for every sample; ``clients`` says which ones may ask Claude (cache misses)."""
     out = {}
     for name, (split, sizes) in SAMPLES.items():
         facts = draw_sample(build_facts(model, load_split(split)), sizes)
         log.info("%s: %d customers from %s", name, len(facts), split)
-        out[name] = (facts, recommend_many(facts, client, workers=workers))
+        out[name] = (facts, recommend_many(facts, clients[name], workers=workers))
     eval_facts = out["eval"][0]
     log.info("control: the %d eval customers with %s", len(eval_facts), CONTROL_MODEL)
-    out["control"] = (
-        eval_facts,
-        recommend_many(eval_facts, client, model=CONTROL_MODEL, workers=workers),
-    )
+    control = recommend_many(eval_facts, clients["control"], CONTROL_MODEL, workers=workers)
+    out["control"] = (eval_facts, control)
     demo = demo_sample(build_facts(model, load_split(DEMO_SPLIT)))
     log.info("demo: %d customers from %s", len(demo), DEMO_SPLIT)
-    out["demo"] = (demo, recommend_many(demo, client, workers=workers))
+    out["demo"] = (demo, recommend_many(demo, clients["demo"], workers=workers))
     return out
+
+
+# --- Protocol: log of the runs on the test sample -------------------------------------------
+
+
+def choose_clients(replay, live=None, final: bool = False) -> dict:
+    """Which client answers each sample: only dev may ask Claude, unless the run is final."""
+    asked = {"dev", *FINAL} if final else {"dev"}
+    return {name: live if live is not None and name in asked else replay for name in COLUMNS}
+
+
+def read_runs(path: Path = RUNS_PATH) -> list[dict]:
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
+
+
+def check_prompt_is_frozen(runs: Sequence[dict], second_look: bool) -> None:
+    """The test sample is answered with one prompt version, unless a second look is declared."""
+    first = runs[0]["prompt_version"] if runs else PROMPT_VERSION
+    if first != PROMPT_VERSION and not second_look:
+        raise SystemExit(
+            f"The test sample was first answered with {first}; answering it with "
+            f"{PROMPT_VERSION} is a second look at the test: pass --second-look and say why."
+        )
+
+
+def _commit() -> str:
+    def git(*args: str) -> str:
+        done = subprocess.run(["git", *args], capture_output=True, text=True, check=False)
+        return done.stdout.strip()
+
+    return git("rev-parse", "--short", "HEAD") + (
+        " + uncommitted" if git("status", "--porcelain") else ""
+    )
+
+
+def run_record(results: dict, note: str, second_look: bool) -> dict:
+    keep = ("accepted on the first answer", "accepted after one retry", "template: still rejected")
+    keep += ("template: no LLM answer", "choice between two calls: same as the rule")
+
+    def short(name: str) -> dict:
+        summary = summarize(*results[name])
+        broken = sum(v for k, v in summary.items() if k.startswith("first answers breaking"))
+        return {**{k: summary[k] for k in keep}, "first answers breaking a rule": broken}
+
+    return {
+        "started": datetime.now().isoformat(timespec="seconds"),
+        "commit": _commit(),
+        "prompt_version": PROMPT_VERSION,
+        "model": DEFAULT_MODEL,
+        "control_model": CONTROL_MODEL,
+        "effort": DEFAULT_EFFORT,
+        "context": GENERATION_CONTEXT,
+        "second_look": second_look,
+        "note": note,
+        "eval": short("eval"),
+        "control": short("control"),
+    }
+
+
+def upper_bound_95(n: int) -> float:
+    """95% upper bound on a rate when 0 events were seen in n trials (exact binomial)."""
+    return 1 - 0.05 ** (1 / n)
 
 
 # --- Report ---------------------------------------------------------------------------------
@@ -192,7 +270,30 @@ def _rejected(pairs) -> list[str]:
     ]
 
 
-def render_report(results: dict, cache_size: int, model: str, effort: str) -> str:
+def _runs_table(runs: Sequence[dict]) -> str:
+    if not runs:
+        return "No final run yet."
+    rows = [
+        {
+            "started": r["started"],
+            "commit": r["commit"],
+            "prompt": r["prompt_version"],
+            "context": r["context"],
+            "eval: accepted first": r["eval"]["accepted on the first answer"],
+            "eval: rules broken": r["eval"]["first answers breaking a rule"],
+            "control: rules broken": (
+                r["control"]["first answers breaking a rule"] if r["control"] else "not run"
+            ),
+            "note": r["note"],
+        }
+        for r in runs
+    ]
+    return to_markdown(pd.DataFrame(rows))
+
+
+def render_report(
+    results: dict, cache_size: int, model: str, effort: str, runs: Sequence[dict] = ()
+) -> str:
     table = (
         pd.DataFrame({name: summarize(*results[name]) for name in COLUMNS})
         .rename_axis("measure")
@@ -224,6 +325,9 @@ def render_report(results: dict, cache_size: int, model: str, effort: str) -> st
         f"| {f.customer_id} | `{r.action}` | {r.headline} | | |" for f, r in review
     )
     sample_facts, sample_rec = pairs[0]
+    n_eval = len(eval_facts)
+    group_sizes = Counter(group_of(f) for f in eval_facts)
+    smallest = min(group_sizes.values())
     answer = {
         "action": sample_rec.action,
         "headline": sample_rec.headline,
@@ -242,22 +346,30 @@ D-022 to D-024 in [decisions.md](decisions.md).
   reaches the frozen threshold; otherwise no contact and no LLM call), and the brief for the
   account manager: headline, reasons citing the customer's own SHAP factors, talking points.
 - **Model.** `{model}` through Claude Code in print mode (`claude -p --json-schema`), effort
-  `{effort}`, prompt `{PROMPT_VERSION}`. {cache_size} answers in the cache.
+  `{effort}`, prompt `{PROMPT_VERSION}`. {cache_size} answers in the cache. Besides our
+  prompts, the model receives only what Claude Code adds by itself (the account's email
+  address): user settings and CLAUDE.md files are left out.
 - **Guardrails.** JSON schema (the action and the cited factors are restricted to the allowed
   values), no discount or other concession, no number missing from the fact sheet, length
   limits, at least one risk-raising factor cited. A rejected answer is asked again once with
   the list of problems, then replaced by a template built from the facts.
-- **Samples.** `dev`: {len(results["dev"][0])} validation customers, used to write the prompt.
-  `eval`: {len(eval_facts)} test customers, stratified by group, answered once with the frozen
-  prompt. `control`: the same eval customers answered by a smaller model,
-  `{CONTROL_MODEL}`, to check that the guardrails catch real mistakes (not used anywhere
-  else). `demo`: the {len(results["demo"][0])} scoring-cutoff customers with the highest
-  expected gain of a call ({DEMO_SIZES["call"]} calls, {DEMO_SIZES["email"]} emails), shown
-  first in the app.
+- **Samples.** `dev`: {len(results["dev"][0])} validation customers, the only ones asked while
+  writing the prompt. `eval`: {n_eval} test customers answered with the frozen prompt, the
+  same number per kind of brief (calls are oversampled on purpose: most test customers who
+  reach the LLM get an email). `control`: the same eval customers answered by a smaller
+  model, `{CONTROL_MODEL}`. It was added after the eval numbers were read, because no
+  guardrail had fired; it checks the guardrails and chooses nothing (not the model either).
+  `demo`: the {len(results["demo"][0])} scoring-cutoff customers with the highest expected
+  gain of a call ({DEMO_SIZES["call"]} calls, {DEMO_SIZES["email"]} emails), shown first in the
+  app.
 
 ## Results
 
 {to_markdown(table)}
+
+Zero broken rules is not a zero rate: with 0 in {n_eval} answers, the rate is below
+{upper_bound_95(n_eval):.0%} with 95% confidence, and below {upper_bound_95(smallest):.0%} for a
+group of {smallest}.
 
 The rule used for comparison: a service recovery call when a cancellation feature is among
 the factors raising the risk, the segment's call otherwise. It only applies to customers
@@ -274,6 +386,13 @@ allowed two calls. Disagreeing with it is not an error in itself: the cases are 
 ### Choices different from the rule (eval)
 
 {chr(10).join(disagreements) or "None."}
+
+## Runs on the test sample
+
+Every final run (`--live --final`) is logged in `llm_cache/eval_runs.json`; answers that
+no run uses any more are moved to `llm_cache/stale.jsonl`, not deleted.
+
+{_runs_table(runs)}
 
 ## Examples (eval)
 
@@ -325,26 +444,41 @@ and would an account manager use the talking points (1 = no, 2 = partly, 3 = yes
 def main(argv: Sequence[str] | None = None) -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--live", action="store_true", help="ask Claude for missing answers")
+    parser.add_argument("--live", action="store_true", help="ask Claude for missing dev answers")
+    parser.add_argument("--final", action="store_true", help="with --live: eval, control, demo")
+    parser.add_argument("--second-look", action="store_true", help="new prompt on the test")
+    parser.add_argument("--note", default="", help="why this final run (logged)")
     parser.add_argument("--workers", type=int, default=4, help="parallel Claude Code calls")
     parser.add_argument("--report", type=Path, default=REPORT_PATH)
     args = parser.parse_args(argv)
+    if args.final and not args.live:
+        parser.error("--final needs --live")
+    runs = read_runs()
+    if args.final:
+        check_prompt_is_frozen(runs, args.second_look)
 
     model = joblib.load(MODEL_PATH)
     cache = ResponseCache(config.LLM_CACHE_PATH)
-    client = CachedClient(cache, live=ClaudeCodeClient() if args.live else None)
+    replay = CachedClient(cache)
+    live = CachedClient(cache, live=ClaudeCodeClient()) if args.live else None
+    clients = choose_clients(replay, live, args.final)
     try:
-        results = run_samples(model, client, workers=args.workers if args.live else 1)
+        results = run_samples(model, clients, workers=args.workers if args.live else 1)
     except BaseException:
         if args.live:
-            cache.save()  # keep the answers already paid for, stale ones included
+            cache.save()  # keep the answers already obtained
         raise
+    if args.final:
+        used = replay.used | live.used
+        archived = cache.archive_unused(used, STALE_PATH)  # only after a complete run
+        runs.append(run_record(results, args.note, args.second_look))
+        RUNS_PATH.write_text(json.dumps(runs, indent=2, ensure_ascii=False) + "\n", "utf-8")
+        log.info("Archived %d unused answers in %s", archived, STALE_PATH)
     if args.live:
-        stale = cache.keep_only(client.used)  # only after a complete run
         cache.save()
-        log.info("Cache: %d answers (%d stale dropped) in %s", len(cache), stale, cache.path)
+        log.info("Cache: %d answers in %s", len(cache), cache.path)
     args.report.write_text(
-        render_report(results, len(cache), DEFAULT_MODEL, DEFAULT_EFFORT), encoding="utf-8"
+        render_report(results, len(cache), DEFAULT_MODEL, DEFAULT_EFFORT, runs), encoding="utf-8"
     )
     log.info("Report: %s", args.report)
     for name in COLUMNS:
