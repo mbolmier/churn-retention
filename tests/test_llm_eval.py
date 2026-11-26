@@ -25,6 +25,9 @@ def test_a_new_prompt_on_the_test_sample_needs_a_declared_second_look():
     llm_eval.check_prompt_is_frozen(older, second_look=True)
 
 
-def test_upper_bound_when_nothing_was_seen():
-    assert llm_eval.upper_bound_95(50) == pytest.approx(0.058, abs=1e-3)
-    assert llm_eval.upper_bound_95(12) == pytest.approx(0.221, abs=1e-3)
+def test_exact_rate_interval():
+    low, high = llm_eval.rate_interval(0, 50)
+    assert low == 0 and high == pytest.approx(1 - 0.025 ** (1 / 50))
+    low, high = llm_eval.rate_interval(2, 50)
+    assert low == pytest.approx(0.0049, abs=1e-4) and high == pytest.approx(0.1371, abs=1e-4)
+    assert llm_eval.rate_interval(50, 50)[1] == 1.0
