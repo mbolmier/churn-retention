@@ -245,7 +245,7 @@ Chaque décision : ce qu'on a choisi, les alternatives écartées, pourquoi. Les
 - **Pourquoi.**
   - **Le choix.** C'est celui de Martin : il a un abonnement Claude Max dont il veut utiliser les jetons plutôt que de payer une API en plus.
   - **Ce que les conditions permettent.** La documentation de Claude Code réserve la connexion par abonnement à « l'usage ordinaire de Claude Code ». Elle permet explicitement à un utilisateur de se connecter au binaire Claude Code non modifié avec son propre abonnement. Elle interdit en revanche de faire passer par un abonnement les requêtes d'autres utilisateurs. Ici, c'est Martin qui lance le binaire officiel sur sa machine, pour son projet, pour environ 200 réponses. L'appli publique ne fait jamais d'appel : elle lit le cache.
-  - **Le modèle.** Opus 5.5 en effort bas : 5 à 7 secondes par réponse au premier essai, et des justifications précises.
+  - **Le modèle.** Opus 5.5 en effort bas : environ 5,5 secondes par réponse, et des justifications précises. Un contrôle passe les 50 clients du test à Claude Haiku 5.5 : il respecte lui aussi toutes les règles. Le choix d'Opus ne porte donc que sur la qualité des textes, qui n'est pas mesurée automatiquement ; avec l'abonnement, le coût n'entre pas en compte.
   - **Le cache.** Il rend la démo reproductible et gratuite, et il protège contre les changements de modèle.
 - **Limites assumées.**
   - Le mode script de Claude Code est pensé pour un développeur, pas pour un service : en production, on passerait par l'API avec une clé et le SDK officiel.
@@ -259,20 +259,28 @@ Chaque décision : ce qu'on a choisi, les alternatives écartées, pourquoi. Les
     - champs et types exacts ;
     - action permise ;
     - facteurs connus et distincts, dont au moins un facteur qui augmente le risque ;
+    - pour chaque raison, un sens (`raises risk` ou `lowers risk`) identique à celui de la fiche : un facteur qui réduit le risque peut dire pourquoi le client vaut l'effort, jamais pourquoi il risque de partir ;
+    - aucun facteur sans valeur (écart moyen et ratio de retard d'un client à un seul jour d'achat) : il ne ferait que répéter ce statut ;
     - longueurs maximales ;
     - aucune remise ni concession commerciale (liste de motifs : discount, voucher, free shipping, % off…) ;
     - aucun chiffre absent de la fiche, séparateurs de milliers ignorés.
 
     Une réponse rejetée est redemandée une fois avec la liste des problèmes. Si elle est encore rejetée, elle est remplacée par un texte déterministe construit à partir des faits ; un test vérifie que ce texte passe lui-même tous les garde-fous.
   - **Évaluation** (`uv run python -m churn.llm_eval`, rapport `docs/llm_evaluation.md`), sur trois échantillons tirés avec une graine fixe :
-    - **mise au point** : 16 clients de la coupure de validation, seuls regardés pendant l'écriture du prompt ;
+    - **mise au point** : 16 clients de la coupure de validation, seuls regardés pendant l'écriture du prompt. Trois versions du prompt : la v1 passait tous les contrôles, mais le sens de chaque facteur n'était vérifié qu'à la main ; la v2 ajoute le champ `effect`, vérifié en code ; la v3 interdit de citer un facteur sans valeur, après quatre réponses sur 16 qui le faisaient ;
     - **évaluation** : 50 clients de la coupure de test, stratifiés par groupe (appel nouveau client, appel habitué, appel avec annulations, e-mail), lus une fois avec le prompt figé ;
+    - **contrôle** : les mêmes 50 clients du test, passés à un modèle plus petit (Claude Haiku 5.5), pour voir si les garde-fous réagissent sur de vraies réponses ;
     - **démo** : les 150 clients de la coupure de score au plus fort gain espéré d'un appel (100 appels, 50 e-mails).
   - **Mesures** : réponses acceptées du premier coup, après la relance ou remplacées ; règles enfreintes au premier essai ; accord avec la règle de référence quand deux appels sont permis ; jetons et durée. La qualité des textes passe par une grille de relecture humaine de 10 réponses, à remplir par Martin.
 - **Alternatives.** Un LLM juge (un second modèle qui note le premier : coût, et un biais difficile à mesurer) ; l'évaluation directement sur le test (on réglerait le prompt sur les chiffres publiés) ; aucun garde-fou (on ferait confiance au modèle).
 - **Pourquoi.** Les erreurs graves d'un texte commercial sont vérifiables en code : une remise non prévue, un chiffre inventé, une action hors budget. On les bloque donc avant qu'un commercial ne les lise. Mettre au point sur la validation et mesurer sur le test reprend la discipline de l'étape 5, même si aucun label n'est utilisé : l'évaluation ne mesure pas le churn, seulement le respect des règles.
+- **Résultat.**
+  - Les 216 réponses d'Opus 5.5 (mise au point, évaluation, démo) passent toutes les règles du premier coup. Les 50 du contrôle avec Haiku 5.5 aussi.
+  - Le choix entre deux appels rejoint la règle de référence 11 fois sur 12 au test ; le seul écart est listé dans le rapport.
+  - Aucun garde-fou ne s'est donc déclenché sur une vraie réponse. Leur capacité à détecter une erreur est démontrée par les tests, avec des réponses fabriquées.
 - **Limites assumées.**
   - Seuls les chiffres écrits en chiffres sont contrôlés.
+  - Le contrôle vérifie qu'un chiffre figure dans la fiche, pas qu'il est rattaché au bon fait (un « 30 » peut venir de « derniers 30 jours »).
   - Un fait inventé sans chiffre n'est vu que par la relecture humaine.
   - Le cache ne couvre que ces échantillons.
   - L'effet réel d'une action sur la rétention n'est pas mesuré : il faudrait un groupe témoin.

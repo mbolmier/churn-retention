@@ -19,6 +19,8 @@ uv run python -m churn.transform         # dbt : nettoyage, coupures, features, 
 uv run python -m churn.train             # modèles, rapport docs/model_report.md
 uv run python -m churn.explain           # SHAP, rapport docs/explanations.md
 uv run python -m churn.gain              # courbe de gain, rapport docs/gain_curve.md
+uv run python -m churn.llm_eval          # actions de rétention (LLM), rejouées depuis le cache
+uv run python -m churn.llm_eval --live   # demande les réponses manquantes à Claude (connexion Claude Code)
 uv run mlflow ui --backend-store-uri sqlite:///mlflow.db   # suivi des essais
 ```
 
