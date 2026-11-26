@@ -301,3 +301,46 @@ Chaque décision : ce qu'on a choisi, les alternatives écartées, pourquoi. Les
   - Un fait inventé sans chiffre n'est vu que par la relecture humaine.
   - Le cache ne couvre que ces échantillons.
   - L'effet réel d'une action sur la rétention n'est pas mesuré : il faudrait un groupe témoin.
+
+## D-025 — Service : scores par lot servis par une API FastAPI et une appli Streamlit, image Docker légère
+
+- **Décision.**
+  - **Scoring par lot.** `uv run python -m churn.score` applique le modèle figé à la coupure de score (2011-12-10 : 2 885 clients actifs, sans label). Il écrit `app_data/scores.parquet` (218 Ko, versionné), qui contient pour chaque client :
+    - la probabilité, la valeur nette et le gain espéré d'un appel ;
+    - les actions permises ;
+    - les facteurs SHAP, avec leur contribution pour le graphique ;
+    - la fiche d'action : réponse de Claude tirée du cache pour les 150 clients prioritaires, texte modèle pour les autres, règle pour les 507 clients à faible risque.
+
+    Ce module n'appelle jamais le LLM.
+  - **API FastAPI** (`churn.api`) :
+    - `/health` et `/summary` ;
+    - `/customers` : ordre de priorité, filtre par action, pagination ;
+    - `/customers/{id}` : 404 si le client n'est pas actif.
+
+    Des schémas pydantic documentent les réponses sur `/docs`.
+  - **Appli Streamlit** (`app/streamlit_app.py`) : indicateurs, avertissement sur l'effet décembre, liste de priorité filtrable, fiche client avec graphique SHAP, raisons, points à aborder et origine du texte (Claude, modèle ou règle).
+  - **Dépendances.**
+    - Un groupe `app` (fastapi, uvicorn, streamlit, pyarrow). `uv sync` installe toujours tout, car les groupes par défaut sont `dev` et `app`.
+    - `app/requirements.txt` est exporté de `uv.lock`, avec les versions exactes et les empreintes. La CI vérifie qu'il correspond au lock.
+  - **Image Docker.**
+    - Base `python:3.12.16-slim-trixie` figée par empreinte.
+    - Installation du seul groupe `app` avec `pip --require-hashes`.
+    - Copie des quatre modules de service, du fichier de scores et de l'appli. `.dockerignore` en liste blanche.
+    - Utilisateur non root.
+    - Démarre l'appli par défaut (port 8501), ou l'API avec `uvicorn churn.api:app` (port 8000).
+  - **CI.**
+    - Nouveau job `docker` : il construit l'image, démarre l'API et l'appli, attend qu'elles répondent, puis interroge l'API (liste, fiche, 404).
+    - Le job de tests lance aussi l'appli avec `streamlit.testing` et vérifie que le code de service n'importe pas la pile d'entraînement.
+- **Alternatives.**
+  - Un scoring en direct dans l'API : il faudrait LightGBM et SHAP dans l'image, et des features qu'on ne calcule que dans l'entrepôt.
+  - Une appli qui appelle l'API : deux services à héberger pour la démo.
+  - Une image avec toutes les dépendances : dbt et MLflow ne servent à rien au service.
+  - Du JSON au lieu de Parquet : 4,6 Mo contre 218 Ko, parce que les textes modèles se répètent.
+- **Pourquoi.**
+  - Le churn se décide une fois par trimestre. Des scores calculés par lot et servis tels quels, c'est le schéma le plus simple à vérifier, et la même table alimente l'API, l'appli et l'image.
+  - Séparer les dépendances garde l'image petite et prouve, test à l'appui, que le service ne dépend pas de l'entraînement.
+  - Copier explicitement les fichiers de service fait échouer la CI quand un import manque, au lieu de le découvrir en ligne.
+- **Limites assumées.**
+  - Les scores sont figés au 2011-12-10. Un nouveau trimestre demande de relancer ingest, transform et score, puis le LLM pour les nouveaux clients prioritaires.
+  - L'effet décembre (probabilité moyenne de 58 %, 935 appels rentables) vient de l'unique décembre vu à l'entraînement. L'appli l'affiche.
+- **En attente.** L'hébergement de la démo et le moment où elle devient publique : décisions de Martin.
