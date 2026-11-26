@@ -232,7 +232,7 @@ Chaque décision : ce qu'on a choisi, les alternatives écartées, pourquoi. Les
   - **Référence.** Une règle simple sert de point de comparaison et de texte de repli : appel qualité si une annulation figure parmi les facteurs de risque, sinon l'appel du segment.
 - **Alternatives.** Laisser le LLM décider qui appeler (il dépenserait le budget sans chiffrage) ; une remise volume (option B de D-020, écartée par Martin) ; des textes entièrement fixes, sans LLM.
 - **Pourquoi.** La décision qui coûte de l'argent reste calculée, testée et défendable avec les hypothèses de Martin. Le LLM n'intervient que là où il apporte quelque chose : relier les facteurs d'un client à une raison et à une conversation concrète pour le commercial. Le choix d'action n'est réel que pour les clients qui ont deux appels permis (environ un tiers des appels au test) ; pour les autres, la valeur du LLM est dans le texte, et la règle de référence permet de le dire honnêtement.
-- **Statut.** Le catalogue a été proposé à Martin le 2026-11-25 ; il est à confirmer avant la fusion (décision métier).
+- **Statut.** Catalogue proposé à Martin, et validé par lui le 2026-11-25 avant la fusion (décision métier).
 
 ## D-023 — Fournisseur : Claude via Claude Code et l'abonnement de Martin, réponses versionnées en cache (choix de Martin)
 
