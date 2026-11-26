@@ -78,6 +78,9 @@ RULES = (
     "schema",
 )
 REVIEW_SIZE = 10
+# Same eval customers with a smaller model: shows the guardrails fire on real answers.
+CONTROL_MODEL = "claude-haiku-5-5"
+COLUMNS = ("dev", "eval", "control", "demo")
 
 
 def group_of(facts: CustomerFacts) -> str:
@@ -153,6 +156,12 @@ def run_samples(model, client, workers: int = 4) -> dict[str, tuple[list, list]]
         facts = draw_sample(build_facts(model, load_split(split)), sizes)
         log.info("%s: %d customers from %s", name, len(facts), split)
         out[name] = (facts, recommend_many(facts, client, workers=workers))
+    eval_facts = out["eval"][0]
+    log.info("control: the %d eval customers with %s", len(eval_facts), CONTROL_MODEL)
+    out["control"] = (
+        eval_facts,
+        recommend_many(eval_facts, client, model=CONTROL_MODEL, workers=workers),
+    )
     demo = demo_sample(build_facts(model, load_split(DEMO_SPLIT)))
     log.info("demo: %d customers from %s", len(demo), DEMO_SPLIT)
     out["demo"] = (demo, recommend_many(demo, client, workers=workers))
@@ -175,9 +184,17 @@ def _brief(f: CustomerFacts, r: Recommendation) -> str:
     )
 
 
+def _rejected(pairs) -> list[str]:
+    return [
+        f"- Customer {f.customer_id} ({r.source}): " + "; ".join(r.first_violations)
+        for f, r in pairs
+        if r.first_violations
+    ]
+
+
 def render_report(results: dict, cache_size: int, model: str, effort: str) -> str:
     table = (
-        pd.DataFrame({name: summarize(*results[name]) for name in ("dev", "eval", "demo")})
+        pd.DataFrame({name: summarize(*results[name]) for name in COLUMNS})
         .rename_axis("measure")
         .reset_index()
     )
@@ -190,11 +207,8 @@ def render_report(results: dict, cache_size: int, model: str, effort: str) -> st
         for f, r in pairs
         if len(f.allowed) > 1 and r.source != "template" and r.action != reference_action(f)
     ]
-    rejected = [
-        f"- Customer {f.customer_id} ({r.source}): " + "; ".join(r.first_violations)
-        for f, r in pairs
-        if r.first_violations
-    ]
+    rejected = _rejected(pairs)
+    control_rejected = _rejected(zip(*results["control"], strict=True))
     examples = []
     for group in (
         "call, new customer",
@@ -235,7 +249,9 @@ D-022 to D-024 in [decisions.md](decisions.md).
   the list of problems, then replaced by a template built from the facts.
 - **Samples.** `dev`: {len(results["dev"][0])} validation customers, used to write the prompt.
   `eval`: {len(eval_facts)} test customers, stratified by group, answered once with the frozen
-  prompt. `demo`: the {len(results["demo"][0])} scoring-cutoff customers with the highest
+  prompt. `control`: the same eval customers answered by a smaller model,
+  `{CONTROL_MODEL}`, to check that the guardrails catch real mistakes (not used anywhere
+  else). `demo`: the {len(results["demo"][0])} scoring-cutoff customers with the highest
   expected gain of a call ({DEMO_SIZES["call"]} calls, {DEMO_SIZES["email"]} emails), shown
   first in the app.
 
@@ -250,6 +266,10 @@ allowed two calls. Disagreeing with it is not an error in itself: the cases are 
 ### Answers rejected at first (eval)
 
 {chr(10).join(rejected) or "None."}
+
+### Answers rejected at first (control, {CONTROL_MODEL})
+
+{chr(10).join(control_rejected) or "None."}
 
 ### Choices different from the rule (eval)
 
@@ -289,7 +309,11 @@ and would an account manager use the talking points (1 = no, 2 = partly, 3 = yes
 
 ## Limits
 
-- The checks read digits only: a number written in words ("three months") is not checked.
+- No real answer broke a rule, even from the smaller control model: with the action and the
+  factors restricted by the schema, the rules are easy to follow. The guardrails' ability to
+  catch a broken rule is shown by the unit tests, with fabricated answers.
+- The number check verifies that each number appears in the fact sheet, not that it is
+  attached to the right fact; and it reads digits only ("three months" is not checked).
 - Faithfulness beyond numbers (an invented fact without a number) is only covered by the
   human review; no LLM judges another LLM here.
 - The cache holds answers for these samples only; any other customer gets the template.
@@ -323,7 +347,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         render_report(results, len(cache), DEFAULT_MODEL, DEFAULT_EFFORT), encoding="utf-8"
     )
     log.info("Report: %s", args.report)
-    for name in ("dev", "eval", "demo"):
+    for name in COLUMNS:
         print(name, json.dumps(summarize(*results[name]), indent=1))
 
 
