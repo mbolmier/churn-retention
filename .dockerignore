@@ -1,0 +1,9 @@
+# Allow-list: the build context holds only what the image copies (data/ is 120 MB).
+*
+!app/requirements.txt
+!app/streamlit_app.py
+!app_data/scores.parquet
+!src/churn/__init__.py
+!src/churn/config.py
+!src/churn/serving.py
+!src/churn/api.py
