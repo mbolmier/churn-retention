@@ -30,6 +30,7 @@ from pathlib import Path
 import joblib
 import numpy as np
 import pandas as pd
+from scipy.stats import beta
 
 from churn import config
 from churn.audit import to_markdown
@@ -217,7 +218,7 @@ def _commit() -> str:
     )
 
 
-def run_record(results: dict, note: str, second_look: bool) -> dict:
+def run_record(results: dict, note: str, second_look: bool, started: str) -> dict:
     keep = ("accepted on the first answer", "accepted after one retry", "template: still rejected")
     keep += ("template: no LLM answer", "choice between two calls: same as the rule")
 
@@ -227,7 +228,7 @@ def run_record(results: dict, note: str, second_look: bool) -> dict:
         return {**{k: summary[k] for k in keep}, "first answers breaking a rule": broken}
 
     return {
-        "started": datetime.now().isoformat(timespec="seconds"),
+        "started": started,
         "commit": _commit(),
         "prompt_version": PROMPT_VERSION,
         "model": DEFAULT_MODEL,
@@ -241,9 +242,22 @@ def run_record(results: dict, note: str, second_look: bool) -> dict:
     }
 
 
-def upper_bound_95(n: int) -> float:
-    """95% upper bound on a rate when 0 events were seen in n trials (exact binomial)."""
-    return 1 - 0.05 ** (1 / n)
+def rate_interval(k: int, n: int, level: float = 0.95) -> tuple[float, float]:
+    """Exact (Clopper-Pearson) interval of a rate when k events were seen in n trials."""
+    alpha = 1 - level
+    low = float(beta.ppf(alpha / 2, k, n - k + 1)) if k > 0 else 0.0
+    high = float(beta.ppf(1 - alpha / 2, k + 1, n - k)) if k < n else 1.0
+    return low, high
+
+
+def _broken(recs: Sequence[Recommendation]) -> int:
+    return sum(bool(r.first_violations) for r in recs)
+
+
+def _rate_sentence(name: str, recs: Sequence[Recommendation]) -> str:
+    k, n = _broken(recs), len(recs)
+    low, high = rate_interval(k, n)
+    return f"{name}: {k} of {n} first answers broke a rule (95% interval {low:.1%} to {high:.1%})"
 
 
 # --- Report ---------------------------------------------------------------------------------
@@ -328,6 +342,18 @@ def render_report(
     n_eval = len(eval_facts)
     group_sizes = Counter(group_of(f) for f in eval_facts)
     smallest = min(group_sizes.values())
+    rates = "; ".join(
+        _rate_sentence(name, results[name][1]) for name in ("eval", "control", "demo")
+    )
+    broken_kinds = sorted(
+        {
+            t
+            for name in COLUMNS
+            for r in results[name][1]
+            for t in violation_types(r.first_violations)
+        }
+    )
+    kinds = ", ".join(f"`{t}`" for t in broken_kinds) or "none"
     answer = {
         "action": sample_rec.action,
         "headline": sample_rec.headline,
@@ -367,9 +393,8 @@ D-022 to D-024 in [decisions.md](decisions.md).
 
 {to_markdown(table)}
 
-Zero broken rules is not a zero rate: with 0 in {n_eval} answers, the rate is below
-{upper_bound_95(n_eval):.0%} with 95% confidence, and below {upper_bound_95(smallest):.0%} for a
-group of {smallest}.
+Rates, not just counts: {rates}. A group of {smallest} customers with no broken rule only
+says its rate is below {rate_interval(0, smallest)[1]:.0%}.
 
 The rule used for comparison: a service recovery call when a cancellation feature is among
 the factors raising the risk, the segment's call otherwise. It only applies to customers
@@ -428,9 +453,11 @@ and would an account manager use the talking points (1 = no, 2 = partly, 3 = yes
 
 ## Limits
 
-- No real answer broke a rule, even from the smaller control model: with the action and the
-  factors restricted by the schema, the rules are easy to follow. The guardrails' ability to
-  catch a broken rule is shown by the unit tests, with fabricated answers.
+- Rules broken by real first answers: {kinds}; one retry fixed every one. The other rules
+  (no discount, no invented number, right factor and effect) were never broken by a real
+  answer: with the action and the factors restricted by the schema they are easy to follow,
+  and the guardrails' ability to catch them is shown by the unit tests, with fabricated
+  answers.
 - The number check verifies that each number appears in the fact sheet, not that it is
   attached to the right fact; and it reads digits only ("three months" is not checked).
 - Faithfulness beyond numbers (an invented fact without a number) is only covered by the
@@ -454,6 +481,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     if args.final and not args.live:
         parser.error("--final needs --live")
     runs = read_runs()
+    started = datetime.now().isoformat(timespec="seconds")
     if args.final:
         check_prompt_is_frozen(runs, args.second_look)
 
@@ -471,7 +499,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     if args.final:
         used = replay.used | live.used
         archived = cache.archive_unused(used, STALE_PATH)  # only after a complete run
-        runs.append(run_record(results, args.note, args.second_look))
+        runs.append(run_record(results, args.note, args.second_look, started))
         RUNS_PATH.write_text(json.dumps(runs, indent=2, ensure_ascii=False) + "\n", "utf-8")
         log.info("Archived %d unused answers in %s", archived, STALE_PATH)
     if args.live:
