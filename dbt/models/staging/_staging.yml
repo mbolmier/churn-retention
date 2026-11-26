@@ -15,3 +15,16 @@ models:
         data_tests: [not_null]
       - name: line_amount
         description: quantity x price, in GBP (negative for cancellations).
+
+  - name: stg_manual_cancellations
+    description: >
+      Manual cancellation lines (stock code M on a C invoice), deduplicated, known customer.
+      Dropped from stg_transactions as non-products; used only for the customer value of
+      the gain curve (D-021), never for model features.
+    columns:
+      - name: customer_id
+        data_tests: [not_null]
+      - name: invoice_day
+        data_tests: [not_null]
+      - name: line_amount
+        description: quantity x price, in GBP (negative).
