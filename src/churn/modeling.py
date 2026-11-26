@@ -116,6 +116,15 @@ def load_dataset(warehouse: Path = config.WAREHOUSE_PATH) -> pd.DataFrame:
     return df
 
 
+def load_split(split: str, warehouse: Path = config.WAREHOUSE_PATH) -> pd.DataFrame:
+    """The rows of one split, including the unlabelled scoring cutoff (label left as is)."""
+    with duckdb.connect(str(warehouse), read_only=True) as con:
+        return con.execute(
+            f"SELECT * FROM {DATASET_TABLE} WHERE split = ? ORDER BY cutoff_date, customer_id",
+            [split],
+        ).df()
+
+
 def split_frames(df: pd.DataFrame) -> dict[str, pd.DataFrame]:
     frames = {name: part.reset_index(drop=True) for name, part in df.groupby("split")}
     missing = {"train", "validation", "test"} - frames.keys()
