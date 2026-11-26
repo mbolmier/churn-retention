@@ -23,7 +23,7 @@ import pandas as pd
 from churn import explain
 from churn.gain import MAIN_SCENARIO, SCENARIOS, VALUE_COLUMN, expected_gain
 from churn.llm import DEFAULT_MODEL, CacheMiss, LLMClient, LLMError, LLMRequest
-from churn.modeling import ChurnModel
+from churn.modeling import LABEL, ChurnModel
 
 PROMPT_VERSION = "retention-v3"
 
@@ -162,7 +162,7 @@ class CustomerFacts:
 
 def build_facts(model: ChurnModel, df: pd.DataFrame) -> list[CustomerFacts]:
     """One fact sheet per row of ``df`` (any cutoff, labelled or not)."""
-    df = df.reset_index(drop=True)
+    df = df.drop(columns=[LABEL], errors="ignore").reset_index(drop=True)  # never reachable
     explanation = explain.shap_explanation(model, df)
     explained = explain.customer_explanations(model, df, explanation)
     proba = model.predict_proba(df)
@@ -295,7 +295,7 @@ def _tag(facts: CustomerFacts, attempt: int) -> dict:
 
 def build_request(facts: CustomerFacts, model: str = DEFAULT_MODEL) -> LLMRequest:
     return LLMRequest(
-        SYSTEM_PROMPT, user_prompt(facts), response_schema(facts), model, _tag(facts, 1)
+        SYSTEM_PROMPT, user_prompt(facts), response_schema(facts), model, tag=_tag(facts, 1)
     )
 
 
@@ -307,7 +307,7 @@ def build_retry_request(
         f"{user_prompt(facts)}\n\nYour previous answer was rejected:\n{problems}\n\n"
         f"Previous answer:\n{previous}\n\nWrite a corrected answer that follows every rule."
     )
-    return LLMRequest(SYSTEM_PROMPT, user, response_schema(facts), model, _tag(facts, 2))
+    return LLMRequest(SYSTEM_PROMPT, user, response_schema(facts), model, tag=_tag(facts, 2))
 
 
 # --- Guardrails ---------------------------------------------------------------------------------
@@ -326,6 +326,16 @@ NUMBER = re.compile(r"\d+(?:,\d{3})*(?:\.\d+)?")
 def numbers_in(text: str) -> set[float]:
     """Every number written with digits, thousands separators removed (1,234 -> 1234)."""
     return {float(m.group().replace(",", "")) for m in NUMBER.finditer(text)}
+
+
+def known_numbers(facts: CustomerFacts) -> set[float]:
+    """Numbers an answer may write: the fact sheet without its date (2011-09-01 is not 9 or 1).
+
+    Field names stay in: they carry the windows ("last 90 days").
+    """
+    sheet = facts.sheet()
+    del sheet["cutoff_date"]
+    return numbers_in(json.dumps(sheet, ensure_ascii=False))
 
 
 def _is_reason(reason) -> bool:
@@ -404,7 +414,7 @@ def check_answer(text: str, facts: CustomerFacts) -> tuple[dict | None, list[str
     concessions = sorted({m.group().lower() for t in texts for m in CONCESSION.finditer(t)})
     if concessions:
         problems.append(f"concession: mentions {', '.join(concessions)}; none is approved")
-    known = numbers_in(user_prompt(facts))
+    known = known_numbers(facts)
     invented = sorted(numbers_in(" ".join(texts)) - known)
     if invented:
         shown = ", ".join(f"{n:g}" for n in invented)

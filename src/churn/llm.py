@@ -23,6 +23,9 @@ from typing import Protocol
 
 DEFAULT_MODEL = "claude-opus-5-5"
 DEFAULT_EFFORT = "low"
+# What the model receives besides our prompts, part of the cache key. Claude Code always adds
+# the account's email address; user settings (and so ~/.claude/CLAUDE.md) are left out.
+GENERATION_CONTEXT = "claude-code print mode, --setting-sources=project,local, empty cwd"
 
 
 @dataclass(frozen=True, eq=False)
@@ -31,14 +34,15 @@ class LLMRequest:
     user: str
     schema: dict
     model: str = DEFAULT_MODEL
+    effort: str = DEFAULT_EFFORT
     # Labels for humans reading the cache (customer, cutoff, attempt): not part of the key.
     tag: dict = field(default_factory=dict)
 
     @property
     def key(self) -> str:
         """Hash of everything that can change the answer."""
-        payload = {"model": self.model, "system": self.system, "user": self.user}
-        payload["schema"] = self.schema
+        payload = {"model": self.model, "effort": self.effort, "context": GENERATION_CONTEXT}
+        payload |= {"system": self.system, "user": self.user, "schema": self.schema}
         text = json.dumps(payload, sort_keys=True, ensure_ascii=False)
         return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
@@ -67,12 +71,12 @@ class LLMClient(Protocol):
 class ClaudeCodeClient:
     """Runs ``claude -p`` with the user's own Claude login (no API key).
 
-    No built-in tools, no MCP servers, no slash commands, no saved session, and an empty
-    temporary working directory, so that no project instructions (CLAUDE.md) reach the
-    prompt. The answer is the ``structured_output`` field, validated against the schema.
+    No built-in tools, MCP servers, slash commands or saved session; no user settings, and
+    an empty temporary working directory, so that no CLAUDE.md reaches the prompt (see
+    GENERATION_CONTEXT). The answer is the ``structured_output`` field, validated against
+    the schema.
     """
 
-    effort: str = DEFAULT_EFFORT
     timeout_s: float = 300.0
     attempts: int = 3
     executable: str = "claude"
@@ -86,7 +90,7 @@ class ClaudeCodeClient:
             "--model",
             request.model,
             "--effort",
-            self.effort,
+            request.effort,
             "--system-prompt",
             request.system,
             "--json-schema",
@@ -96,6 +100,7 @@ class ClaudeCodeClient:
             "--strict-mcp-config",
             "--disable-slash-commands",
             "--no-session-persistence",
+            "--setting-sources=project,local",
         ]
 
     def complete(self, request: LLMRequest) -> LLMResponse:
@@ -175,18 +180,25 @@ class ResponseCache:
             "key": request.key,
             **request.tag,
             "model": response.model,
+            "effort": request.effort,
             "answer": json.loads(response.text),
             "usage": response.usage,
         }
         with self._lock:
             self._entries[request.key] = entry
 
-    def keep_only(self, keys: set[str]) -> int:
-        """Drop the answers no request asked for (e.g. after a prompt change); returns how many."""
+    def archive_unused(self, keys: set[str], archive: Path) -> int:
+        """Move the answers no request asked for (e.g. after a prompt change) to ``archive``.
+
+        Kept, not deleted, so that earlier prompt versions stay auditable. Returns how many.
+        """
         with self._lock:
-            stale = set(self._entries) - keys
-            for key in stale:
-                del self._entries[key]
+            stale = [self._entries.pop(k) for k in sorted(set(self._entries) - keys)]
+        if stale:
+            old = ResponseCache(archive)
+            for entry in stale:
+                old._entries[entry["key"]] = entry
+            old.save()
         return len(stale)
 
     def save(self) -> Path:
