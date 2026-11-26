@@ -344,4 +344,29 @@ Chaque décision : ce qu'on a choisi, les alternatives écartées, pourquoi. Les
 - **Limites assumées.**
   - Les scores sont figés au 2011-12-10. Un nouveau trimestre demande de relancer ingest, transform et score, puis le LLM pour les nouveaux clients prioritaires.
   - L'effet décembre (probabilité moyenne de 58 %, 935 appels rentables) vient de l'unique décembre vu à l'entraînement. L'appli l'affiche.
-- **En attente.** L'hébergement de la démo et le moment où elle devient publique : décisions de Martin.
+- **Hébergement.** Voir D-026.
+
+## D-026 — Démo en ligne : Streamlit Community Cloud, privée tant que le dépôt l'est (choix de Martin)
+
+- **Décision.**
+  - **Où et comment.** L'appli est hébergée sur Streamlit Community Cloud, depuis la branche `main` une fois les étapes 7 et 8 fusionnées. Fichier d'entrée `app/streamlit_app.py`, Python 3.12.
+  - **Dépendances.** Community Cloud prend d'abord le fichier de dépendances du dossier de l'appli, donc `app/requirements.txt`, avant `uv.lock`. Ce sont les versions exactes, avec leurs empreintes, de l'image Docker, sans la pile d'entraînement.
+  - **Code.** L'appli importe `churn.serving` directement depuis `src/`, sans installer le paquet.
+  - **Ni clé ni LLM.** L'appli lit `app_data/scores.parquet` ; il n'y a ni clé, ni appel au LLM.
+  - **Vérification.** Dans un environnement Python 3.12 neuf, avec le seul `app/requirements.txt` installé en vérifiant les empreintes et le paquet `churn` non installé, l'appli s'affiche entièrement (`streamlit.testing`).
+- **Visibilité.**
+  - **Au départ.** Une appli tirée d'un dépôt privé est privée : seules les personnes invitées par e-mail la voient.
+  - **Passage en public.** Il se fait avec le dépôt, à l'étape 9, et seulement avec l'accord de Martin.
+  - **Ce qui sera public.** Les scores, les facteurs SHAP et les fiches d'action de la coupure 2011-12-10. Ce sont des données dérivées des données publiques UCI (CC BY 4.0), avec les identifiants clients anonymes du jeu, sans aucune donnée personnelle.
+- **Alternatives.**
+  - Hugging Face Spaces avec notre image Docker : payant depuis 2026, car les Spaces Docker exigent l'abonnement PRO.
+  - Un autre hébergeur Docker (Render par exemple) : non évalué.
+- **Pourquoi.**
+  - C'est gratuit et lié au dépôt GitHub : chaque push sur `main` redéploie l'appli.
+  - Community Cloud lit nos dépendances verrouillées.
+  - Contrepartie : ce n'est pas l'image Docker qui tourne en ligne, mais les mêmes versions exactes. L'image reste construite et testée en CI.
+- **Limites assumées.**
+  - L'appli se met en veille après 12 heures sans visite ; un clic suffit à la réveiller.
+  - Elle est hébergée aux États-Unis.
+  - Le compte gratuit n'accepte qu'une appli privée.
+  - La documentation ne dit pas si l'on peut changer la branche d'une appli déployée : d'où le déploiement depuis `main` plutôt que depuis une branche d'étape.
