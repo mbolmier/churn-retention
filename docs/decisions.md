@@ -391,8 +391,10 @@ Chaque décision : ce qu'on a choisi, les alternatives écartées, pourquoi. Les
     - Au test, le montant annulé du client 15098 passe de 297 £ à 39 267 £, et son taux d'annulation de 1 % à 98 %.
 - **Réentraînement et troisième lecture du test** (écrit avant de lancer `churn.train`).
   - `churn.train` refait toute la procédure de D-017 sur les nouvelles features. Le modèle final est celui que donne la règle fixée d'avance, la meilleure PR-AUC de validation, quel qu'il soit. On n'en change pas d'après le test.
-  - Le test (2011-09-01) a déjà été lu deux fois : pour évaluer le modèle (D-017), puis pour les chiffres de gain corrigés (D-021). Ce réentraînement en est la **troisième lecture**. Les résultats de validation sont écrits ci-dessous avant de lire ceux du test. Les chiffres précédents du test restent dans ce journal, pour comparaison.
-  - Le problème a été trouvé sur le test (D-021) : on le sait, et on le dit. La correction reste une règle générale, appliquée de la même façon à toutes les coupures. Elle n'a aucun paramètre, donc rien n'y est réglé d'après le test.
+  - Le test (2011-09-01) a déjà été lu deux fois : pour évaluer le modèle (D-017), puis pour les chiffres de gain corrigés (D-021). Ce réentraînement en est la **troisième lecture**. Les chiffres précédents du test restent dans ce journal, pour comparaison.
+  - **La validation d'abord.** `churn.train` lit la validation et le test dans la même exécution. La sélection est donc d'abord lancée seule (`select_model`, qui ne reçoit pas le test), et ses résultats sont écrits ci-dessous et commités. Ensuite seulement, `churn.train` refait la même sélection (graines fixes) et lit le test.
+  - **L'option B reste, quel que soit le test.** Le problème a été trouvé par une ligne du test : le client 15098 y est parti, puisque seul un client parti rapporte un gain (D-021). La correction change justement cette ligne. Comparer la PR-AUC du test à celle de D-017 pour garder ou annuler l'option B reviendrait à choisir sur le test. L'avant-après se juge sur la validation (PR-AUC de 0,703 en D-017) ; l'écart au test est seulement décrit.
+  - La correction reste une règle générale, appliquée de la même façon à toutes les coupures. Elle n'a aucun paramètre, donc rien n'y est réglé d'après le test.
 - **Fiches LLM (choix de Martin).**
   - Les probabilités et les facteurs SHAP changent avec le modèle, donc toutes les fiches de faits aussi : aucune réponse du cache ne correspond plus.
   - Toutes les réponses sont redemandées à Claude (`churn.llm_eval --live --final`), avec le même modèle, le même contexte et le même prompt v3.
@@ -408,3 +410,31 @@ Chaque décision : ce qu'on a choisi, les alternatives écartées, pourquoi. Les
   - Traiter les deux de la même façon rend les features cohérentes avec la valeur du gain (D-021) et avec la règle « annulations à leur propre date ».
   - Compter la facture garde la fiche lisible pour le commercial, puisqu'un montant annulé va avec au moins une facture annulée. Cela ouvre aussi l'appel qualité à ces clients.
 - **Pourquoi ce n'est pas une fuite.** Les lignes « Manual » rejoignent les lignes de produits avant l'unique jointure, qui filtre `invoice_day < cutoff_date`. Leur dédoublonnage compare des copies exactes, ligne par ligne.
+- **Vérifications.**
+  - **Jeu synthétique.** Il gagne quatre cas :
+    - une commande de 600 £ annulée une heure plus tard par une ligne « Manual » sur sa propre facture, comme pour le client 15098 ;
+    - une ligne « Manual » sur la même facture qu'une annulation de produit, datée à minuit le jour d'une coupure ;
+    - une ligne « Manual » dans la fenêtre de label de la coupure de test ;
+    - une ligne « Manual » de vente, qui doit rester exclue.
+
+    Le test « voyage dans le temps » tourne aussi à la coupure de test.
+  - **Deux nouveaux tests dbt**, qui tournent aussi sur les vraies données :
+    - les features voient toutes les annulations que la valeur déduit (sur les anciennes features, ce test signale 205 lignes client × coupure) ;
+    - les trois features d'annulation sont égales à un recomptage indépendant, borné explicitement à `[coupure − 180 jours ; coupure)`. Ce test-là borne les features par le haut : une fuite ne peut que les gonfler.
+  - **Fuites volontaires.**
+    - Lignes « Manual » qui échappent au filtre de date : le recomptage échoue sur 755 lignes réelles (essai sur une copie de l'entrepôt). Sur le jeu synthétique, le test « voyage dans le temps » échoue aux trois coupures, même sans le recomptage.
+    - Lignes « Manual » du jour de la coupure : le recomptage échoue, et le test « voyage dans le temps » aussi.
+    - Lignes « Manual » retirées du nombre de factures (l'option écartée par Martin) : le premier nouveau test échoue.
+  - **Données réelles.**
+    - `dbt build` passe ses 39 tests.
+    - Entre l'ancienne et la nouvelle table, seules les trois features d'annulation changent : sur 340 lignes d'entraînement, 34 de validation, 43 de test et 59 de score.
+    - Les ventes bougent d'au plus 7 × 10⁻¹¹ £, parce que DuckDB additionne en parallèle, dans un ordre qui varie d'une construction à l'autre.
+    - Le taux d'annulation dépasse 1 sur 47 lignes au lieu de 16 : un avoir « Manual » peut porter sur une commande plus ancienne que la fenêtre. Il monte jusqu'à 14,3 pour le client 17017.
+- **Relecture anti-fuite (agent `leakage-reviewer`, 2026-11-28).**
+  - **Verdict.** Elle ne trouve aucune fuite. Elle a recalculé les trois features depuis la table brute, et les 28 602 lignes concordent. Elle a vérifié que les avoirs « Manual » portent leur vraie date, puisque les numéros de facture croissent avec le temps, et que leur dédoublonnage tient. Elle n'a calculé aucune statistique sur le label du test.
+  - **Ses remarques, toutes traitées avant le réentraînement :**
+    - `churn.train` lit la validation et le test en une seule fois : la sélection est donc lancée seule d'abord (voir plus haut) ;
+    - le problème a été trouvé par une ligne du test : d'où la phrase « l'option B reste, quel que soit le test » ;
+    - il manquait une borne haute sur les vraies données : c'est le test de recomptage ;
+    - il fallait prouver que le test « voyage dans le temps » attrape une fuite des lignes « Manual » : c'est fait, et une ligne « Manual » dans la fenêtre de label de la coupure de test le rend utile aussi à cette coupure ;
+    - pour le LLM, le passage final reçoit une note (`--note`), et `churn.score` tourne après lui.
