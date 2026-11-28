@@ -438,3 +438,12 @@ Chaque décision : ce qu'on a choisi, les alternatives écartées, pourquoi. Les
     - il manquait une borne haute sur les vraies données : c'est le test de recomptage ;
     - il fallait prouver que le test « voyage dans le temps » attrape une fuite des lignes « Manual » : c'est fait, et une ligne « Manual » dans la fenêtre de label de la coupure de test le rend utile aussi à cette coupure ;
     - pour le LLM, le passage final reçoit une note (`--note`), et `churn.score` tourne après lui.
+- **Résultat sur la validation** (écrit et commité avant de lire le test ; sélection lancée seule, sans le test).
+  - **Les candidats.** Les 20 se tiennent toujours en 0,01 de PR-AUC, de 0,692 à 0,701.
+  - **Le modèle final**, selon la règle fixée d'avance, est le LightGBM avec `cutoff_month`, `num_leaves` = 31, `min_child_samples` = 20 (249 arbres) : PR-AUC de validation 0,701, log loss 0,552. Avant l'option B, c'était `num_leaves` = 15, `min_child_samples` = 100 (308 arbres), avec 0,703 et 0,551.
+  - **Les références.**
+    - Meilleur LightGBM sans le mois : 0,699 (avant : 0,701).
+    - Meilleure logistique : 0,695 (`C` = 0,01, sans le mois ; avant : 0,699).
+    - Règle RFM : 0,672, inchangée, puisqu'elle ne lit pas les annulations.
+  - **Calibration et seuil.** Platt : a = 1,068, b = 0,148 (avant : 1,081 et 0,151). Seuil F1 : 0,351 (avant : 0,370). C'est ce seuil figé qui ouvre désormais l'e-mail de relance (D-022).
+  - **Lecture.** Sur la validation, l'option B ne gagne rien : le modèle final perd 0,002 de PR-AUC, de l'ordre du bruit sur 1 957 lignes. Elle reste pour la raison donnée plus haut : des features justes, cohérentes avec la valeur du gain. Le réglage retenu change, mais les candidats sont si proches que leur ordre relève du bruit.
