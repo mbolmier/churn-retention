@@ -12,7 +12,7 @@ Prédire quels clients d'un grossiste en ligne vont arrêter d'acheter, explique
 > - **Explanation and value.** SHAP explanations per customer, and a business gain curve under stated assumptions.
 > - **LLM layer.** Claude writes a retention brief from each customer's SHAP factors. It works within a JSON schema and code-level guardrails, and its answers are cached in the repository, so the demo needs no API key.
 > - **Serving.** Batch scores are served by a FastAPI API and a Streamlit app ([live demo](https://churn-retention-mbolmier.streamlit.app)), in a slim Docker image tested in CI.
-> - **Honest results.** On the test cutoff, LightGBM (PR-AUC 0.561) is not significantly better than the logistic regression (0.543); both beat the RFM rule (0.506). A sales-call campaign targeted by expected gain nets about £1,030 per quarter in the central scenario, and loses money in the prudent one.
+> - **Honest results.** On the test cutoff (read three times, each read declared beforehand), LightGBM (PR-AUC 0.561) is not significantly better than the logistic regression (0.543); both beat the RFM rule (0.506). A sales-call campaign targeted by expected gain nets about £1,030 per quarter in the central scenario, and loses money in the prudent one.
 
 ## Le problème
 
@@ -31,7 +31,7 @@ Un grossiste britannique de cadeaux vend en ligne, surtout à des boutiques et �
 
 ## Résultats
 
-Tous les chiffres viennent de la coupure de test (2011-09-01 : 1 919 clients actifs, 32 % de départs). Elle n'est lue qu'une fois tout figé sur l'entraînement et la validation. Elle l'a été trois fois, chaque fois déclarée d'avance et sans rien régler d'après elle :
+Tous les chiffres viennent de la coupure de test (2011-09-01 : 1 919 clients actifs, 32 % de départs). On ne la lit qu'après avoir tout figé sur l'entraînement et la validation. Elle a été lue trois fois, chaque lecture déclarée d'avance et sans rien régler d'après elle :
 - pour évaluer le modèle (D-017) ;
 - après la correction de la valeur d'un client (D-021) ;
 - après l'ajout des annulations « Manual » aux features (D-027).
