@@ -17,7 +17,9 @@ customers, 32% churn), with the frozen final model.
   the next quarter (median 394 GBP, total 1,745,053 GBP over all
   test customers). A first version used gross revenue: one order of 38,970 GBP cancelled
   the same day by a Manual line then made most of the gain. The fix was found while
-  looking at the test, so these numbers are a second look at it; the rule is general.
+  looking at the test, so the gain became a second look at it. Since D-027, Manual
+  cancellations also count in the model features and the model was retrained: these
+  numbers are a third look. Both rules are general, applied the same way to every cutoff.
 - **Protected revenue** = success rate x value, summed over the targeted customers who did
   churn. **Net gain** = margin x protected revenue - contacts x cost - discounts.
 - **Targeting rule**: contact a customer when p x success rate x (margin - discount) x value
@@ -34,31 +36,31 @@ Targeting by expected gain (probability x value), at a few campaign sizes:
 
 | share_targeted | contacted | protected_revenue | contact_cost | discount | net_gain |
 |---|---|---|---|---|---|
-| 5% | 96 | 9,725 | 1,920 | 0 | 997 |
-| 10% | 192 | 15,904 | 3,840 | 0 | 931 |
-| 20% | 384 | 26,071 | 7,680 | 0 | 141 |
-| 30% | 576 | 33,147 | 11,520 | 0 | -1,576 |
-| 50% | 960 | 41,629 | 19,200 | 0 | -6,711 |
+| 5% | 96 | 9,818 | 1,920 | 0 | 1,025 |
+| 10% | 192 | 15,131 | 3,840 | 0 | 699 |
+| 20% | 384 | 25,752 | 7,680 | 0 | 46 |
+| 30% | 576 | 32,665 | 11,520 | 0 | -1,720 |
+| 50% | 960 | 41,161 | 19,200 | 0 | -6,852 |
 | 100% | 1,919 | 51,298 | 38,380 | 0 | -22,991 |
 
 Targeting by churn probability alone, same sizes:
 
 | share_targeted | contacted | protected_revenue | contact_cost | discount | net_gain |
 |---|---|---|---|---|---|
-| 5% | 96 | 1,626 | 1,920 | 0 | -1,432 |
-| 10% | 192 | 3,311 | 3,840 | 0 | -2,847 |
-| 20% | 384 | 8,230 | 7,680 | 0 | -5,211 |
-| 30% | 576 | 15,596 | 11,520 | 0 | -6,841 |
-| 50% | 960 | 31,529 | 19,200 | 0 | -9,741 |
+| 5% | 96 | 1,617 | 1,920 | 0 | -1,435 |
+| 10% | 192 | 3,535 | 3,840 | 0 | -2,780 |
+| 20% | 384 | 8,957 | 7,680 | 0 | -4,993 |
+| 30% | 576 | 15,728 | 11,520 | 0 | -6,802 |
+| 50% | 960 | 30,549 | 19,200 | 0 | -10,035 |
 | 100% | 1,919 | 51,298 | 38,380 | 0 | -22,991 |
 
 ## The rule "expected gain > 0", per scenario
 
 | scenario | contacted | share_targeted | predicted_churn | observed_churn | churners_reached | share_of_churners_reached | protected_revenue | contact_cost | discount | net_gain | net_gain_without_best_customer |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| prudent | 10 | 1% | 31% | 20% | 2 | 0% | 888 | 300 | 0 | -78 | -170 |
-| central | 117 | 6% | 33% | 32% | 38 | 6% | 10,867 | 2,340 | 0 | 920 | 648 |
-| optimistic | 1,192 | 62% | 36% | 34% | 410 | 67% | 67,563 | 11,920 | 0 | 15,105 | 14,218 |
+| prudent | 11 | 1% | 30% | 18% | 2 | 0% | 888 | 330 | 0 | -108 | -200 |
+| central | 113 | 6% | 34% | 34% | 38 | 6% | 10,970 | 2,260 | 0 | 1,031 | 759 |
+| optimistic | 1,176 | 61% | 37% | 35% | 410 | 67% | 67,753 | 11,760 | 0 | 15,341 | 14,455 |
 
 - `predicted_churn` vs `observed_churn`: mean calibrated probability and actual churn
   rate among the contacted customers (calibration where it matters).
