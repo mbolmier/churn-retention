@@ -209,7 +209,7 @@ Chaque décision : ce qu'on a choisi, les alternatives écartées, pourquoi. Les
   - Ampleur : 397 lignes « Manual » d'annulation (229 clients, 337 k£), dont 27 clients au test.
   - Ce n'est pas une fuite : tout se passe avant la coupure. La correction est une règle générale, appliquée de la même façon à toutes les coupures, et non un traitement de ce client ; aucun plafond n'a été fixé d'après le test. Les chiffres de gain publiés ensuite sont donc un second regard sur le test.
 - **Alternatives.**
-  - Corriger le nettoyage lui-même (les lignes « Manual » d'annulation deviennent des annulations dans les features), avec des montants de features nets. Il faudrait réentraîner, refaire la relecture et regarder le test une troisième fois. Sur la fenêtre de 180 jours des features, 340 lignes d'entraînement sur 21 841 (94 clients, 1,6 %) contiennent une annulation « Manual » ; à reconsidérer plus tard.
+  - Corriger le nettoyage lui-même (les lignes « Manual » d'annulation deviennent des annulations dans les features), avec des montants de features nets. Il faudrait réentraîner, refaire la relecture et regarder le test une troisième fois. Sur la fenêtre de 180 jours des features, 340 lignes d'entraînement sur 21 841 (94 clients, 1,6 %) contiennent une annulation « Manual » ; à reconsidérer plus tard. Fait depuis : c'est D-027.
   - Ne rien changer et documenter.
   - Déduire aussi les remises (code `D`, 13,8 k£ sur 52 clients) et les autres ajustements : hors du choix de Martin, et faible.
 - **Pourquoi.** La valeur d'un client doit être ce qu'il a réellement payé : une commande annulée le jour même ne protège aucun chiffre d'affaires. Corriger seulement la valeur règle le chiffre faux de la courbe de gain sans toucher au modèle déjà relu et évalué.
@@ -375,3 +375,36 @@ Chaque décision : ce qu'on a choisi, les alternatives écartées, pourquoi. Les
   - L'appli se met en veille après 12 heures sans visite ; un clic suffit à la réveiller.
   - Elle est hébergée aux États-Unis.
   - La documentation ne dit pas si l'on peut changer la branche d'une appli déployée : d'où le déploiement depuis `main` plutôt que depuis une branche d'étape.
+
+## D-027 — Option B : les annulations « Manual » deviennent des annulations dans les features (choix de Martin), test lu une troisième fois
+
+- **Décision.**
+  - **Ce qui change.** Les lignes d'annulation « Manual » (code `M` sur une facture `C`, isolées par `stg_manual_cancellations`, D-021) entrent dans `customer_features` comme les annulations de produits : à leur propre date, sans être rattachées à la facture d'origine. Elles comptent dans le montant annulé (`cancelled_amount_180d`), donc dans le taux d'annulation (`cancellation_rate_180d`). Elles comptent aussi dans le nombre de factures annulées (`n_cancelled_invoices_180d`) : c'est le choix de Martin. Une facture qui mêle des annulations de produits et une ligne « Manual » compte une seule fois.
+  - **Ce qui ne change pas.**
+    - Les ventes restent brutes (`sales_90d`, `sales_180d`, panier moyen), comme pour les annulations de produits. Récence, ancienneté, jours d'achat, factures, produits distincts et pays ne lisent que les lignes de produits.
+    - Le label et la population ignorent toujours les annulations : un achat reste un achat, même annulé le jour même.
+    - La valeur du gain (`net_sales_90d`, D-021) déduisait déjà ces lignes. Les lignes « Manual » de vente (code `M` sur une facture normale) restent écartées, comme en D-021.
+    - Restent aussi inchangés la liste des features (D-015), la grille, la règle de sélection, la calibration et le seuil (D-017), les hypothèses de gain (D-020) et le prompt v3 (D-024).
+  - **Ampleur.**
+    - 397 lignes « Manual » d'annulation, sur 360 factures (229 clients, 337 k£) ; 310 de ces factures n'ont aucune autre ligne.
+    - Sur la fenêtre de 180 jours, la correction change 340 lignes d'entraînement sur 21 841 (94 clients, 1,6 %), dont 104 sans autre annulation. Elle change aussi 34 lignes de validation sur 1 957, 43 lignes de test sur 1 919 et 59 lignes de score sur 2 885.
+    - Au test, le montant annulé du client 15098 passe de 297 £ à 39 267 £, et son taux d'annulation de 1 % à 98 %.
+- **Réentraînement et troisième lecture du test** (écrit avant de lancer `churn.train`).
+  - `churn.train` refait toute la procédure de D-017 sur les nouvelles features. Le modèle final est celui que donne la règle fixée d'avance, la meilleure PR-AUC de validation, quel qu'il soit. On n'en change pas d'après le test.
+  - Le test (2011-09-01) a déjà été lu deux fois : pour évaluer le modèle (D-017), puis pour les chiffres de gain corrigés (D-021). Ce réentraînement en est la **troisième lecture**. Les résultats de validation sont écrits ci-dessous avant de lire ceux du test. Les chiffres précédents du test restent dans ce journal, pour comparaison.
+  - Le problème a été trouvé sur le test (D-021) : on le sait, et on le dit. La correction reste une règle générale, appliquée de la même façon à toutes les coupures. Elle n'a aucun paramètre, donc rien n'y est réglé d'après le test.
+- **Fiches LLM (choix de Martin).**
+  - Les probabilités et les facteurs SHAP changent avec le modèle, donc toutes les fiches de faits aussi : aucune réponse du cache ne correspond plus.
+  - Toutes les réponses sont redemandées à Claude (`churn.llm_eval --live --final`), avec le même modèle, le même contexte et le même prompt v3.
+  - C'est le **troisième passage de l'échantillon du test**. Il est consigné dans `llm_cache/eval_runs.json` avec une note, et les anciennes réponses vont dans `stale.jsonl`. Le prompt n'est pas modifié d'après ce passage.
+- **Alternatives.**
+  - Compter les lignes « Manual » dans les montants seulement (écarté par Martin). 104 lignes d'entraînement auraient alors un montant annulé avec « 0 facture annulée ». Et l'appel qualité (D-022), permis seulement quand ce nombre est positif, leur resterait fermé.
+  - Des ventes nettes des annulations. Toutes les lignes qui ont une annulation de produit changeraient, pas seulement ces 340. Et une annulation serait parfois déduite de ventes d'une autre fenêtre, quand la commande d'origine est plus ancienne.
+  - Garder les lignes « Manual » dans `stg_transactions`. Elles changeraient les comptes du nettoyage et la règle « produits seulement » (D-012), alors que le modèle dédié existe déjà.
+  - Ne rien changer : c'était le statu quo de D-021.
+  - Garder les textes modèles au lieu de redemander les réponses (écarté par Martin) : la démo n'afficherait plus aucun texte de Claude.
+- **Pourquoi.**
+  - Une annulation « Manual » est un avoir comme un autre : la commande est restée dans les ventes, mais le client ne l'a pas payée. Pour une annulation de produit, le modèle voit la vente et l'annulation ; pour une annulation « Manual », il ne voyait que la vente.
+  - Traiter les deux de la même façon rend les features cohérentes avec la valeur du gain (D-021) et avec la règle « annulations à leur propre date ».
+  - Compter la facture garde la fiche lisible pour le commercial, puisqu'un montant annulé va avec au moins une facture annulée. Cela ouvre aussi l'appel qualité à ces clients.
+- **Pourquoi ce n'est pas une fuite.** Les lignes « Manual » rejoignent les lignes de produits avant l'unique jointure, qui filtre `invoice_day < cutoff_date`. Leur dédoublonnage compare des copies exactes, ligne par ligne.
