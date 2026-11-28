@@ -12,8 +12,8 @@ from fastapi.testclient import TestClient
 
 from churn import config, serving
 from churn.api import app
-from churn.retention import CALL_ACTIONS
-from churn.score import season_reference, write_scores
+from churn.retention import CALL_ACTIONS, CustomerFacts, Factor, template_recommendation
+from churn.score import customer_record, season_reference, write_scores
 
 APP_FILE = config.PROJECT_ROOT / "app" / "streamlit_app.py"
 
@@ -58,6 +58,27 @@ def test_every_brief_respects_the_allowed_actions(scores):
     summary = scores.summary()
     assert sum(summary["actions"].values()) == len(scores.customers)
     assert summary["brief_sources"]["llm"] > 0  # the cached demo customers
+
+
+def test_a_call_worth_a_fraction_of_a_penny_keeps_a_positive_gain():
+    """The rule calls when the expected gain is > 0 (D-020): the served gain must not be
+    rounded down to 0 (customer 17966 at the scoring cutoff had 0.0035 GBP, D-027)."""
+    facts = CustomerFacts(
+        customer_id=1,
+        cutoff_date="2011-12-10",
+        one_time_buyer=False,
+        country="United Kingdom",
+        churn_probability=0.66,
+        value_90d=504.0,
+        call_gain=0.0035,
+        allowed=("reactivation_call",),
+        raising=(Factor("recency_days", "days since last purchase", "45"),),
+        lowering=(),
+        season_effect=0.3,
+    )
+    record = customer_record(facts, template_recommendation(facts))
+    assert record["recommendation"]["action"] in CALL_ACTIONS
+    assert record["call_gain"] > 0
 
 
 def test_served_data_never_contains_a_label(scores):
