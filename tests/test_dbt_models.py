@@ -77,14 +77,26 @@ def raw_rows() -> list[dict]:
     ]
     # Customer 6 buys on a cutoff day, at midnight: it belongs to the label window only.
     rows += [line("6001", 6, "2011-03-20"), line("6002", 6, "2011-04-01", hour=0)]
-    # Manual cancellation lines (stock code M): dropped by staging as non-products, but
-    # subtracted from the customer value (D-021). Customer 3 before the 04-01 cutoff (and a
-    # copy in the other sheet), customer 4 after the 05-01 cutoff, larger than its sales.
+    # Manual cancellation lines (stock code M on a C invoice): dropped by staging as
+    # non-products, but subtracted from the customer value (D-021) and counted as
+    # cancellations by the features (D-027). Customer 3 before the 04-01 cutoff (and a copy
+    # in the other sheet), customer 4 after the 05-01 cutoff, larger than its sales.
     manual_3 = line("C3003", 3, "2011-03-25", quantity=-1, price=5.0, code="M")
     rows += [
         manual_3,
         {**manual_3, "source_sheet": "B"},
         line("C4004", 4, "2011-05-25", quantity=-1, price=100.0, code="M"),
+    ]
+    # Customer 1: a Manual line on the same invoice as its product cancellation, at midnight
+    # on the 05-01 cutoff day: one cancelled invoice, seen from the next cutoff only.
+    rows.append(line("C1100", 1, "2011-05-01", quantity=-1, price=3.0, code="M", hour=0))
+    # Customer 7 (like customer 15098 in the real data, D-021): a 600 GBP order cancelled an
+    # hour later by a Manual line on an invoice of its own. A Manual sale line (M on a sale
+    # invoice) the same day is neither a product nor a cancellation: it stays out.
+    rows += [
+        line("7001", 7, "2011-04-05", quantity=60, price=10.0),
+        line("C7002", 7, "2011-04-05", quantity=-1, price=600.0, code="M", hour=11),
+        line("7003", 7, "2011-04-05", quantity=1, price=50.0, code="M"),
     ]
     # Noise that staging must remove.
     rows += [
@@ -132,10 +144,11 @@ def row(df: pd.DataFrame, customer: int, cutoff: str) -> pd.Series:
 
 def test_staging_applies_the_cleaning_rules(warehouse: Path) -> None:
     stg = query(warehouse, "SELECT * FROM staging.stg_transactions")
-    # 28 raw rows - 2 copies - POST - no customer - adjustment - free line - 3 Manual lines
-    assert len(stg) == 19
-    assert set(stg["customer_id"]) == {1, 2, 3, 4, 6}
+    # 32 raw rows - 2 copies - POST - no customer - adjustment - free line - 6 Manual lines
+    assert len(stg) == 20
+    assert set(stg["customer_id"]) == {1, 2, 3, 4, 6, 7}
     assert stg["is_cancellation"].sum() == 3
+    assert "M" not in set(stg["stock_code"])
 
 
 def test_cutoff_roles_match_the_python_budget(warehouse: Path) -> None:
@@ -166,6 +179,8 @@ def test_known_labels(warehouse: Path) -> None:
     assert not row(df, 4, "2011-05-01")["churned"]  # buys again on 05-20
     assert not row(df, 1, "2011-06-01")["churned"]
     assert not row(df, 6, "2011-04-01")["churned"]  # buys on the cutoff day itself
+    # An order cancelled the same day is still a purchase: customer 7 is scored, and churns.
+    assert row(df, 7, "2011-05-01")["churned"]
     assert df.loc[df["split"] == "score", "churned"].isna().all()
 
 
@@ -175,8 +190,10 @@ def test_features_on_known_customers(warehouse: Path) -> None:
     assert one_timer["is_one_time_buyer"]
     assert one_timer["recency_days"] == 27  # 2011-03-05 -> 2011-04-01
     assert one_timer["sales_90d"] == 20.0
-    assert one_timer["n_cancelled_invoices_180d"] == 1
-    assert one_timer["cancelled_amount_180d"] == 8.0
+    # A product cancellation (8) and a Manual one (5, its copy removed): two invoices.
+    assert one_timer["n_cancelled_invoices_180d"] == 2
+    assert one_timer["cancelled_amount_180d"] == 8.0 + 5.0
+    assert one_timer["cancellation_rate_180d"] == pytest.approx(13.0 / 20.0)
     assert pd.isna(one_timer["avg_days_between_purchases"])
 
     regular = row(df, 1, "2011-03-01")
@@ -202,21 +219,42 @@ def test_history_features_are_capped_at_180_days(warehouse: Path) -> None:
 
 def test_cancellations_count_at_their_own_date(warehouse: Path) -> None:
     df = dataset(warehouse)
-    # The April purchase is cancelled on 05-15: invisible at the 05-01 cutoff...
+    # The April purchase is cancelled on 05-15, and a Manual line follows on 05-25: both are
+    # invisible at the 05-01 cutoff...
     assert row(df, 4, "2011-05-01")["n_cancelled_invoices_180d"] == 0
+    assert row(df, 4, "2011-05-01")["cancelled_amount_180d"] == 0.0
     # ...visible at the 06-01 cutoff, without erasing the April purchase.
-    assert row(df, 4, "2011-06-01")["n_cancelled_invoices_180d"] == 1
+    assert row(df, 4, "2011-06-01")["n_cancelled_invoices_180d"] == 2
+    assert row(df, 4, "2011-06-01")["cancelled_amount_180d"] == 20.0 + 100.0
     assert row(df, 4, "2011-06-01")["n_purchase_days_180d"] == 2
-    # A cancellation dated on the cutoff day itself is not before the cutoff.
+    # Cancellation lines dated on the cutoff day itself (a product and a Manual line of the
+    # same invoice) are not before the cutoff; at the next one, the invoice counts once.
     assert row(df, 1, "2011-05-01")["n_cancelled_invoices_180d"] == 0
+    assert row(df, 1, "2011-05-01")["cancelled_amount_180d"] == 0.0
     assert row(df, 1, "2011-06-01")["n_cancelled_invoices_180d"] == 1
+    assert row(df, 1, "2011-06-01")["cancelled_amount_180d"] == 4.0 + 3.0
+
+
+def test_manual_cancellations_count_as_cancellations(warehouse: Path) -> None:
+    """D-027: the order cancelled by a Manual line stays in the (gross) sales, as with a
+    product cancellation, and the cancellation features now show it."""
+    cancelled = row(dataset(warehouse), 7, "2011-05-01")
+    assert cancelled["sales_90d"] == 600.0  # the Manual sale line is not a product sale
+    assert cancelled["n_invoices_90d"] == 1
+    assert cancelled["n_purchase_days_180d"] == 1
+    assert cancelled["n_cancelled_invoices_180d"] == 1
+    assert cancelled["cancelled_amount_180d"] == 600.0
+    assert cancelled["cancellation_rate_180d"] == pytest.approx(1.0)
+    assert cancelled["last_country"] == "United Kingdom"
 
 
 def test_manual_cancellations_are_kept_apart_and_deduplicated(warehouse: Path) -> None:
     manual = query(warehouse, "SELECT * FROM staging.stg_manual_cancellations")
-    assert sorted(manual["invoice"]) == ["C3003", "C4004"]  # the copy is removed
-    stg = query(warehouse, "SELECT invoice FROM staging.stg_transactions")
-    assert not set(stg["invoice"]) & {"C3003", "C4004"}
+    # The copy is removed, and the Manual sale line 7003 is not a cancellation.
+    assert sorted(manual["invoice"]) == ["C1100", "C3003", "C4004", "C7002"]
+    stg = query(warehouse, "SELECT invoice, stock_code FROM staging.stg_transactions")
+    assert "M" not in set(stg["stock_code"])
+    assert not set(stg["invoice"]) & {"C3003", "C4004", "C7002", "7003"}
 
 
 def test_customer_value_is_net_of_every_cancellation(warehouse: Path) -> None:
@@ -229,6 +267,8 @@ def test_customer_value_is_net_of_every_cancellation(warehouse: Path) -> None:
     assert row(df, 4, "2011-05-01")["net_sales_90d"] == 20.0
     # ...and at 06-01 it exceeds the net sales: the value is floored at 0.
     assert row(df, 4, "2011-06-01")["net_sales_90d"] == 0.0
+    # Customer 7: the whole order was cancelled by a Manual line.
+    assert row(df, 7, "2011-05-01")["net_sales_90d"] == 0.0
     assert (df["net_sales_90d"] >= 0).all()
     assert (df["net_sales_90d"] <= df["sales_90d"]).all()
 
@@ -239,7 +279,7 @@ def test_country_is_taken_at_the_cutoff(warehouse: Path) -> None:
     assert not row(df, 4, "2011-06-01")["is_uk"]
 
 
-@pytest.mark.parametrize("cutoff", ["2011-04-01", "2011-05-01"])
+@pytest.mark.parametrize("cutoff", ["2011-04-01", "2011-05-01", "2011-06-01"])
 def test_features_do_not_change_when_future_data_is_removed(
     warehouse: Path, tmp_path: Path, cutoff: str
 ) -> None:
