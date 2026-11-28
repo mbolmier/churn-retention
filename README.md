@@ -4,12 +4,14 @@
 
 Prédire quels clients d'un grossiste en ligne vont arrêter d'acheter, expliquer pourquoi, proposer une action de rétention et chiffrer ce qu'elle rapporte.
 
+**Démo en ligne : [churn-retention-mbolmier.streamlit.app](https://churn-retention-mbolmier.streamlit.app)** (l'appli se met en veille sans visite ; un clic la réveille).
+
 > **English summary.**
 > - **Data and pipeline.** An end-to-end churn project on the public Online Retail II dataset (a UK online wholesaler of gifts, mostly B2B). A SQL pipeline in dbt + DuckDB builds one row per customer and monthly cutoff, with a "time travel" test against leakage.
 > - **Model.** LightGBM, benchmarked against an RFM rule and a logistic regression under strict time-based validation (train, validation and test cutoffs). It is calibrated, and every run is tracked in MLflow.
 > - **Explanation and value.** SHAP explanations per customer, and a business gain curve under stated assumptions.
 > - **LLM layer.** Claude writes a retention brief from each customer's SHAP factors. It works within a JSON schema and code-level guardrails, and its answers are cached in the repository, so the demo needs no API key.
-> - **Serving.** Batch scores are served by a FastAPI API and a Streamlit app, in a slim Docker image tested in CI.
+> - **Serving.** Batch scores are served by a FastAPI API and a Streamlit app ([live demo](https://churn-retention-mbolmier.streamlit.app)), in a slim Docker image tested in CI.
 > - **Honest results.** On the test cutoff, LightGBM (PR-AUC 0.554) is not significantly better than the logistic regression (0.545); both beat the RFM rule (0.506). A sales-call campaign targeted by expected gain nets about £920 per quarter in the central scenario, and loses money in the prudent one.
 
 ## Le problème
@@ -54,7 +56,7 @@ Tous les chiffres viennent de la coupure de test (2011-09-01 : 1 919 clients act
 
 ## L'appli
 
-Liste des clients à contacter à la dernière coupure (2011-12-10), triée par gain espéré d'un appel :
+En ligne sur [churn-retention-mbolmier.streamlit.app](https://churn-retention-mbolmier.streamlit.app). Liste des clients à contacter à la dernière coupure (2011-12-10), triée par gain espéré d'un appel :
 
 ![Vue d'ensemble de l'appli](docs/figures/app_overview.png)
 

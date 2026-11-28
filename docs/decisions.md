@@ -358,6 +358,12 @@ Chaque décision : ce qu'on a choisi, les alternatives écartées, pourquoi. Les
   - **Ce que demande un dépôt privé.** Pour lire un dépôt privé, Streamlit demande à GitHub le droit `repo` : lire et écrire tous les dépôts publics et privés du compte (code, issues, PR, réglages, webhooks, clés de déploiement), avec en plus la gestion des ressources de ses organisations. Ce constat a été fait sur l'écran d'autorisation de GitHub, à la première tentative de déploiement.
   - **Ce que Martin a choisi.** Il a refusé ce droit, trop large pour une démo, et l'autorisation a été annulée. L'appli sera déployée quand le dépôt deviendra public (étape 9, avec son accord), avec le seul accès aux dépôts publics que Streamlit a déjà. Elle sera donc publique en même temps que le dépôt.
   - **Ce qui sera public.** Les scores, les facteurs SHAP et les fiches d'action de la coupure 2011-12-10. Ce sont des données dérivées des données publiques UCI (CC BY 4.0), avec les identifiants clients anonymes du jeu, sans aucune donnée personnelle.
+- **Déploiement (2026-11-28).**
+  - **Mise en ligne.** Le dépôt est passé en public avec l'accord de Martin. L'appli tourne sur https://churn-retention-mbolmier.streamlit.app, depuis `main`.
+  - **Dépendances utilisées.** Le journal confirme une installation par uv depuis `app/requirements.txt` (40 paquets, ni LightGBM ni MLflow), en Python 3.12.16. Il signale aussi la présence de `uv.lock` et de `pyproject.toml`, qui n'ont pas servi.
+  - **Version de Python.** Le formulaire proposait Python 3.14 par défaut, et non 3.12 comme l'annonçait la documentation : la version a été choisie à la main.
+  - **Seul écart avec le lock.** Community Cloud remplace d'office `pyarrow` 26.0.1 par la 24.0.0, à cause d'un plantage connu (apache/arrow#50471). Vérifié en ligne : le fichier de scores se lit et l'appli affiche les mêmes chiffres qu'en local.
+  - **Accès.** Un visiteur anonyme arrive sur l'appli, sans écran de connexion.
 - **Alternatives.**
   - Hugging Face Spaces avec notre image Docker : payant depuis 2026, car les Spaces Docker exigent l'abonnement PRO.
   - Un autre hébergeur Docker (Render par exemple) : non évalué.
