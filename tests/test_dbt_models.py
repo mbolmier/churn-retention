@@ -88,8 +88,12 @@ def raw_rows() -> list[dict]:
         line("C4004", 4, "2011-05-25", quantity=-1, price=100.0, code="M"),
     ]
     # Customer 1: a Manual line on the same invoice as its product cancellation, at midnight
-    # on the 05-01 cutoff day: one cancelled invoice, seen from the next cutoff only.
-    rows.append(line("C1100", 1, "2011-05-01", quantity=-1, price=3.0, code="M", hour=0))
+    # on the 05-01 cutoff day: one cancelled invoice, seen from the next cutoff only. Another
+    # Manual line falls in the label window of the 06-01 (test) cutoff.
+    rows += [
+        line("C1100", 1, "2011-05-01", quantity=-1, price=3.0, code="M", hour=0),
+        line("C1200", 1, "2011-06-20", quantity=-1, price=7.0, code="M"),
+    ]
     # Customer 7 (like customer 15098 in the real data, D-021): a 600 GBP order cancelled an
     # hour later by a Manual line on an invoice of its own. A Manual sale line (M on a sale
     # invoice) the same day is neither a product nor a cancellation: it stays out.
@@ -144,7 +148,7 @@ def row(df: pd.DataFrame, customer: int, cutoff: str) -> pd.Series:
 
 def test_staging_applies_the_cleaning_rules(warehouse: Path) -> None:
     stg = query(warehouse, "SELECT * FROM staging.stg_transactions")
-    # 32 raw rows - 2 copies - POST - no customer - adjustment - free line - 6 Manual lines
+    # 33 raw rows - 2 copies - POST - no customer - adjustment - free line - 7 Manual lines
     assert len(stg) == 20
     assert set(stg["customer_id"]) == {1, 2, 3, 4, 6, 7}
     assert stg["is_cancellation"].sum() == 3
@@ -233,6 +237,9 @@ def test_cancellations_count_at_their_own_date(warehouse: Path) -> None:
     assert row(df, 1, "2011-05-01")["cancelled_amount_180d"] == 0.0
     assert row(df, 1, "2011-06-01")["n_cancelled_invoices_180d"] == 1
     assert row(df, 1, "2011-06-01")["cancelled_amount_180d"] == 4.0 + 3.0
+    # The Manual line of 06-20 waits for the scoring cutoff (07-01).
+    assert row(df, 1, "2011-07-01")["n_cancelled_invoices_180d"] == 2
+    assert row(df, 1, "2011-07-01")["cancelled_amount_180d"] == 4.0 + 3.0 + 7.0
 
 
 def test_manual_cancellations_count_as_cancellations(warehouse: Path) -> None:
@@ -251,7 +258,7 @@ def test_manual_cancellations_count_as_cancellations(warehouse: Path) -> None:
 def test_manual_cancellations_are_kept_apart_and_deduplicated(warehouse: Path) -> None:
     manual = query(warehouse, "SELECT * FROM staging.stg_manual_cancellations")
     # The copy is removed, and the Manual sale line 7003 is not a cancellation.
-    assert sorted(manual["invoice"]) == ["C1100", "C3003", "C4004", "C7002"]
+    assert sorted(manual["invoice"]) == ["C1100", "C1200", "C3003", "C4004", "C7002"]
     stg = query(warehouse, "SELECT invoice, stock_code FROM staging.stg_transactions")
     assert "M" not in set(stg["stock_code"])
     assert not set(stg["invoice"]) & {"C3003", "C4004", "C7002", "7003"}
