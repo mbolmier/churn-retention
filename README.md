@@ -12,7 +12,7 @@ Prédire quels clients d'un grossiste en ligne vont arrêter d'acheter, explique
 > - **Explanation and value.** SHAP explanations per customer, and a business gain curve under stated assumptions.
 > - **LLM layer.** Claude writes a retention brief from each customer's SHAP factors. It works within a JSON schema and code-level guardrails, and its answers are cached in the repository, so the demo needs no API key.
 > - **Serving.** Batch scores are served by a FastAPI API and a Streamlit app ([live demo](https://churn-retention-mbolmier.streamlit.app)), in a slim Docker image tested in CI.
-> - **Honest results.** On the test cutoff, LightGBM (PR-AUC 0.554) is not significantly better than the logistic regression (0.545); both beat the RFM rule (0.506). A sales-call campaign targeted by expected gain nets about £920 per quarter in the central scenario, and loses money in the prudent one.
+> - **Honest results.** On the test cutoff, LightGBM (PR-AUC 0.561) is not significantly better than the logistic regression (0.543); both beat the RFM rule (0.506). A sales-call campaign targeted by expected gain nets about £1,030 per quarter in the central scenario, and loses money in the prudent one.
 
 ## Le problème
 
@@ -31,22 +31,25 @@ Un grossiste britannique de cadeaux vend en ligne, surtout à des boutiques et �
 
 ## Résultats
 
-Tous les chiffres viennent de la coupure de test (2011-09-01 : 1 919 clients actifs, 32 % de départs). Elle n'a été lue qu'une fois, après avoir tout figé sur l'entraînement et la validation.
+Tous les chiffres viennent de la coupure de test (2011-09-01 : 1 919 clients actifs, 32 % de départs). Elle n'est lue qu'une fois tout figé sur l'entraînement et la validation. Elle l'a été trois fois, chaque fois déclarée d'avance et sans rien régler d'après elle :
+- pour évaluer le modèle (D-017) ;
+- après la correction de la valeur d'un client (D-021) ;
+- après l'ajout des annulations « Manual » aux features (D-027).
 
 | modèle | PR-AUC | ROC-AUC | précision sur les 10 % les plus à risque | score de Brier |
 |---|---|---|---|---|
-| LightGBM calibré (modèle final) | 0,554 | 0,755 | 62,5 % | 0,181 |
-| Régression logistique | 0,545 | 0,754 | 64,6 % | 0,199 |
+| LightGBM calibré (modèle final) | 0,561 | 0,756 | 63,0 % | 0,180 |
+| Régression logistique | 0,543 | 0,754 | 65,1 % | 0,199 |
 | Règle RFM (sans apprentissage) | 0,506 | 0,727 | 54,2 % | |
 
-- **LightGBM ne bat pas la logistique de façon démontrable.** L'écart de PR-AUC est de +0,009, avec un intervalle bootstrap à 95 % de [−0,009 ; +0,025]. Les deux battent la règle RFM, avec un écart de +0,048 et un intervalle de [+0,015 ; +0,079]. Le modèle final a été choisi sur la validation, et on n'en change pas d'après le test.
-- **Les probabilités sont bien calibrées** : 32,9 % de départs prédits pour 31,9 % observés.
+- **LightGBM ne bat pas la logistique de façon démontrable.** L'écart de PR-AUC est de +0,018, avec un intervalle bootstrap à 95 % de [−0,001 ; +0,035]. LightGBM bat la règle RFM, avec un écart de +0,055 et un intervalle de [+0,021 ; +0,087] ; la logistique la devance aussi (0,543 contre 0,506). Le modèle final a été choisi sur la validation, et on n'en change pas d'après le test.
+- **Les probabilités sont bien calibrées** : 33,0 % de départs prédits pour 31,9 % observés.
 - **Gain d'une campagne d'appels** (hypothèses de Martin, D-020 et D-021). Un appel coûte 20 £, retient 20 % des clients qui seraient partis, et la marge est de 30 %. On appelle un client quand son gain espéré est positif :
-  - **scénario central** : 117 appels (6 % des clients), **920 £ de gain net par trimestre** ;
-  - **scénario prudent** (10 %, 30 £, 25 %) : −78 £ ;
-  - **scénario optimiste** (30 %, 10 £, 40 %) : 15 105 £.
+  - **scénario central** : 113 appels (6 % des clients), **1 031 £ de gain net par trimestre** ;
+  - **scénario prudent** (10 %, 30 £, 25 %) : −108 £ ;
+  - **scénario optimiste** (30 %, 10 £, 40 %) : 15 341 £.
 
-  Cibler par probabilité seule perd de l'argent, quelle que soit la taille de la campagne. Le gain dépend surtout d'hypothèses qu'une vraie campagne avec un groupe témoin devrait mesurer.
+  Cibler par probabilité seule ne rapporte rien : 19 £ au mieux avec un seul appel, et une perte dès le troisième. Le gain dépend surtout d'hypothèses qu'une vraie campagne avec un groupe témoin devrait mesurer.
 - **Couche LLM** (D-022 à D-024).
   - **Résultat.** Sur 50 clients du test, 48 premières réponses de Claude respectent toutes les règles. Les 2 autres avaient une phrase de synthèse trop longue, corrigée par une relance.
   - **Ce qui n'arrive jamais.** Aucune remise, aucun chiffre inventé, aucun facteur cité à contresens.
@@ -135,8 +138,8 @@ docker run --rm -p 8000:8000 churn-retention uvicorn churn.api:app --host 0.0.0.
 
 - **Clients anonymes.** 15 % du chiffre d'affaires n'a pas d'identifiant client : ces ventes sortent du périmètre du churn.
 - **Bruit du label.** Environ 31 % des clients étiquetés « partis » rachètent au trimestre suivant. Le churn hors contrat n'est jamais définitif : on prédit « inactif au prochain trimestre ».
-- **Annulations « Manual ».** Elles sont déduites de la valeur d'un client (D-021), mais pas encore des features. C'est l'option B, non faite ; 340 lignes d'entraînement sont concernées.
-- **Effet décembre.** Le modèle n'a vu qu'un seul mois de décembre (2010, 58 % de départs) et l'applique à la coupure de décembre 2011. D'où 58 % de probabilité moyenne et 935 appels rentables : c'est l'ordre des clients qui compte, plus que le niveau.
+- **Lignes « Manual ».** Les annulations « Manual » sont déduites de la valeur d'un client (D-021) et comptées dans les features d'annulation (D-027). Les lignes « Manual » de vente, elles, restent écartées comme des non-produits.
+- **Effet décembre.** Le modèle n'a vu qu'un seul mois de décembre (2010, 58 % de départs) et l'applique à la coupure de décembre 2011. D'où 58 % de probabilité moyenne et 932 appels rentables : c'est l'ordre des clients qui compte, plus que le niveau.
 - **Gain simulé.**
   - Il est calculé sur une seule coupure : septembre, la plus calme de l'année.
   - Le taux de succès d'un appel est une hypothèse, pas une mesure.
