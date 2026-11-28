@@ -384,7 +384,7 @@ Chaque décision : ce qu'on a choisi, les alternatives écartées, pourquoi. Les
     - Les ventes restent brutes (`sales_90d`, `sales_180d`, panier moyen), comme pour les annulations de produits. Récence, ancienneté, jours d'achat, factures, produits distincts et pays ne lisent que les lignes de produits.
     - Le label et la population ignorent toujours les annulations : un achat reste un achat, même annulé le jour même.
     - La valeur du gain (`net_sales_90d`, D-021) déduisait déjà ces lignes. Les lignes « Manual » de vente (code `M` sur une facture normale) restent écartées, comme en D-021.
-    - Restent aussi inchangés la liste des features (D-015), la grille, la règle de sélection, la calibration et le seuil (D-017), les hypothèses de gain (D-020) et le prompt v3 (D-024).
+    - Restent aussi inchangés la liste des features (D-015), la grille, la règle de sélection, la méthode de calibration et la règle du seuil (D-017), les hypothèses de gain (D-020) et le prompt v3 (D-024). Les valeurs de la calibration et du seuil, elles, sont réajustées sur la validation.
   - **Ampleur.**
     - 397 lignes « Manual » d'annulation, sur 360 factures (229 clients, 337 k£) ; 310 de ces factures n'ont aucune autre ligne.
     - Sur la fenêtre de 180 jours, la correction change 340 lignes d'entraînement sur 21 841 (94 clients, 1,6 %), dont 104 sans autre annulation. Elle change aussi 34 lignes de validation sur 1 957, 43 lignes de test sur 1 919 et 59 lignes de score sur 2 885.
@@ -396,7 +396,7 @@ Chaque décision : ce qu'on a choisi, les alternatives écartées, pourquoi. Les
   - **L'option B reste, quel que soit le test.** Le problème a été trouvé par une ligne du test : le client 15098 y est parti, puisque seul un client parti rapporte un gain (D-021). La correction change justement cette ligne. Comparer la PR-AUC du test à celle de D-017 pour garder ou annuler l'option B reviendrait à choisir sur le test. L'avant-après se juge sur la validation (PR-AUC de 0,703 en D-017) ; l'écart au test est seulement décrit.
   - La correction reste une règle générale, appliquée de la même façon à toutes les coupures. Elle n'a aucun paramètre, donc rien n'y est réglé d'après le test.
 - **Fiches LLM (choix de Martin).**
-  - Les probabilités et les facteurs SHAP changent avec le modèle, donc toutes les fiches de faits aussi : aucune réponse du cache ne correspond plus.
+  - Les probabilités et les facteurs SHAP changent avec le modèle, donc les fiches de faits aussi : presque aucune réponse du cache ne correspond plus.
   - Toutes les réponses sont redemandées à Claude (`churn.llm_eval --live --final`), avec le même modèle, le même contexte et le même prompt v3.
   - C'est le **troisième passage de l'échantillon du test**. Il est consigné dans `llm_cache/eval_runs.json` avec une note, et les anciennes réponses vont dans `stale.jsonl`. Le prompt n'est pas modifié d'après ce passage.
 - **Alternatives.**
@@ -447,3 +447,25 @@ Chaque décision : ce qu'on a choisi, les alternatives écartées, pourquoi. Les
     - Règle RFM : 0,672, inchangée, puisqu'elle ne lit pas les annulations.
   - **Calibration et seuil.** Platt : a = 1,068, b = 0,148 (avant : 1,081 et 0,151). Seuil F1 : 0,351 (avant : 0,370). C'est ce seuil figé qui ouvre désormais l'e-mail de relance (D-022).
   - **Lecture.** Sur la validation, l'option B ne gagne rien : le modèle final perd 0,002 de PR-AUC, de l'ordre du bruit sur 1 957 lignes. Elle reste pour la raison donnée plus haut : des features justes, cohérentes avec la valeur du gain. Le réglage retenu change, mais les candidats sont si proches que leur ordre relève du bruit.
+- **Résultat sur le test, et ce qu'on n'en fait pas** (troisième lecture, après le commit de la validation).
+  - **`churn.train` refait la même sélection** que le passage sur la validation seule : même modèle, mêmes 249 arbres, même calibration et même seuil.
+  - **Les chiffres.**
+    - Le modèle final fait 0,561 de PR-AUC (0,554 en D-017), la logistique 0,543 (0,545) et la règle RFM 0,506 (inchangée).
+    - Le modèle final a une ROC-AUC de 0,756, une précision de 63,0 % sur les 10 % les plus à risque et un score de Brier de 0,180. Il prédit 33,0 % de départs pour 31,9 % observés.
+  - **Les écarts.** Avec la logistique, l'écart est de +0,018, avec un intervalle bootstrap à 95 % de [−0,001 ; +0,035] : il n'est toujours pas démontrable. Avec la règle RFM, il est de +0,055 [+0,021 ; +0,087].
+  - **Ce qu'on n'en fait pas.**
+    - Le test gagne 0,007 quand la validation perd 0,002 : ce sont deux écarts de l'ordre du bruit, et aucun ne décide de l'option B.
+    - Le LightGBM sans le mois fait 0,559 : on ne change pas de modèle.
+  - **Le client 15098.** Il devient l'exemple « client à un seul jour d'achat le plus à risque » de `docs/explanations.md`, choisi par le code (92,8 %, porté par son taux d'annulation de 98 %). C'est l'effet attendu de la correction sur la ligne même qui l'a fait trouver. Cela ne prouve rien de plus.
+  - **Le gain (scénario central).** 113 clients appelés (5,9 %), pour un gain net de 1 031 £ par trimestre (117 et 920 £ avant), ou 759 £ sans le meilleur client. Prudent : −108 £ (−78 £ avant) ; optimiste : 15 341 £ (15 105 £ avant). Classer par probabilité seule rapporte au mieux 19 £, avec un seul appel, et perd de l'argent dès le troisième.
+- **Fiches LLM : résultat du troisième passage** (consigné dans `llm_cache/eval_runs.json`).
+  - **Réponses.** 267 réponses sont redemandées à Claude. Une seule fiche est restée identique au caractère près : celle du client 14482, dans l'échantillon de mise au point (probabilité arrondie au pour cent, mêmes facteurs). Sa réponse est reprise du cache, comme le veut la clé. Les 269 autres anciennes réponses sont dans `stale.jsonl`.
+  - **Test.** 48 des 50 premières réponses passent toutes les règles. Les 2 autres (clients 14257 et 15582) avaient une phrase de synthèse de plus de 25 mots, et la relance les a corrigées. Le taux de premières réponses à reprendre reste de 4 %, avec un intervalle exact à 95 % de 0,5 % à 13,7 %. Le choix entre deux appels rejoint la règle de référence 12 fois sur 12 (11 sur 12 au passage précédent).
+  - **Contrôle et démo.** Le contrôle (Haiku 5.5) n'a aucune réponse à reprendre sur 50, la démo aucune sur 150. Aucun client ne finit avec le texte de repli.
+  - **Ce que ce passage ne règle pas.** Le prompt reste le v3, et aucune réponse n'a été choisie entre deux passages.
+- **Scores de la démo** (coupure 2011-12-10, 2 885 clients actifs).
+  - 932 appels rentables (935 avant), dont 66 appels qualité (57 avant) ; 1 479 e-mails (1 443) ; 474 clients sans action (507).
+  - La probabilité moyenne reste de 58 % : c'est l'effet décembre (D-025).
+  - Les 150 clients prioritaires ont une fiche rédigée par Claude.
+  - Les captures de l'appli du README ont été refaites.
+  - **Correction du service.** `churn.score` arrondissait le gain espéré d'un appel au centime. Celui du client 17966 (0,0035 £, appel permis) devenait donc 0,00 £, et un test de l'appli l'a signalé. Le gain est désormais stocké sans arrondi, et l'appli l'affiche toujours au centime. Un test unitaire couvre ce cas.
