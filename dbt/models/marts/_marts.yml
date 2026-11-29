@@ -15,6 +15,16 @@ models:
         data_tests: [not_null]
       - name: split
         data_tests: [not_null]
+      - name: n_cancelled_invoices_180d
+        description: >
+          Distinct cancellation invoices in the 180 days before the cutoff, product and
+          Manual cancellations alike (D-027).
+        data_tests: [not_null]
+      - name: cancelled_amount_180d
+        description: >
+          Amount of the product and Manual cancellation lines in the 180 days before the
+          cutoff, in GBP, positive (D-027).
+        data_tests: [not_null]
 
   - name: churn_labels
     description: churned = no purchase in the N days after the cutoff (null at the scoring date).

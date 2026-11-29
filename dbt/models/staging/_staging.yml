@@ -19,8 +19,8 @@ models:
   - name: stg_manual_cancellations
     description: >
       Manual cancellation lines (stock code M on a C invoice), deduplicated, known customer.
-      Dropped from stg_transactions as non-products; used only for the customer value of
-      the gain curve (D-021), never for model features.
+      Dropped from stg_transactions as non-products; subtracted from the customer value of
+      the gain curve (D-021) and counted by the cancellation features (D-027).
     columns:
       - name: customer_id
         data_tests: [not_null]

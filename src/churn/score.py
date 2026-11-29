@@ -48,7 +48,9 @@ def customer_record(facts: CustomerFacts, rec: Recommendation) -> dict:
         "segment": "new customer" if facts.one_time_buyer else "regular customer",
         "churn_probability": round(facts.churn_probability, 4),
         "net_sales_90d": round(facts.value_90d, 2),
-        "call_gain": round(facts.call_gain, 2),
+        # Not rounded: a call is allowed when the gain is > 0 (D-020), and rounding to pence
+        # turned a gain of 0.0035 GBP into 0 (D-027).
+        "call_gain": facts.call_gain,
         "allowed_actions": list(facts.allowed),
         "factors_raising_risk": [vars(f) for f in facts.raising],
         "factors_lowering_risk": [vars(f) for f in facts.lowering],

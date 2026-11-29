@@ -241,7 +241,9 @@ customers, {test[LABEL].mean():.0%} churn), with the frozen final model.
   the next quarter (median {value.median():,.0f} GBP, total {value.sum():,.0f} GBP over all
   test customers). A first version used gross revenue: one order of 38,970 GBP cancelled
   the same day by a Manual line then made most of the gain. The fix was found while
-  looking at the test, so these numbers are a second look at it; the rule is general.
+  looking at the test, so the gain became a second look at it. Since D-027, Manual
+  cancellations also count in the model features and the model was retrained: these
+  numbers are a third look. Both rules are general, applied the same way to every cutoff.
 - **Protected revenue** = success rate x value, summed over the targeted customers who did
   churn. **Net gain** = margin x protected revenue - contacts x cost - discounts.
 - **Targeting rule**: contact a customer when p x success rate x (margin - discount) x value

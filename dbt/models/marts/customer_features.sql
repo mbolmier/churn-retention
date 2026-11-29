@@ -3,26 +3,57 @@
 -- the first cutoff (2010-06-01) sees 182 days of history. Longer windows would give
 -- train, validation and test cutoffs different value ranges.
 -- Cancellations count at their own date, without being tied back to the original invoice.
+-- Manual cancellation lines are cancellations too (D-027).
 with population as (
     select * from {{ ref('int_customer_cutoffs') }}
+),
+
+lines as (
+    -- Product lines, plus the Manual cancellation lines that staging drops as non-products:
+    -- they cancel orders like product cancellations do (D-027). They only feed the
+    -- cancellation features (every other feature reads sale lines) and never the country.
+    select
+        customer_id,
+        invoice,
+        is_cancellation,
+        false as is_manual,
+        stock_code,
+        line_amount,
+        invoice_date,
+        invoice_day,
+        country
+    from {{ ref('stg_transactions') }}
+    union all
+    select
+        customer_id,
+        invoice,
+        true as is_cancellation,
+        true as is_manual,
+        'M' as stock_code,
+        line_amount,
+        invoice_date,
+        invoice_day,
+        null as country
+    from {{ ref('stg_manual_cancellations') }}
 ),
 
 history as (
     select
         pop.customer_id,
         pop.cutoff_date,
-        t.invoice,
-        t.is_cancellation,
-        t.stock_code,
-        t.line_amount,
-        t.invoice_date,
-        t.invoice_day,
-        t.country,
-        date_diff('day', t.invoice_day, pop.cutoff_date) as days_before
+        l.invoice,
+        l.is_cancellation,
+        l.is_manual,
+        l.stock_code,
+        l.line_amount,
+        l.invoice_date,
+        l.invoice_day,
+        l.country,
+        date_diff('day', l.invoice_day, pop.cutoff_date) as days_before
     from population as pop
-    inner join {{ ref('stg_transactions') }} as t
-        on t.customer_id = pop.customer_id
-        and t.invoice_day < pop.cutoff_date  -- the only line that lets data in
+    inner join lines as l
+        on l.customer_id = pop.customer_id
+        and l.invoice_day < pop.cutoff_date  -- the only line that lets data in
 ),
 
 aggregated as (
@@ -51,11 +82,12 @@ aggregated as (
             as sales_180d,
         count(distinct stock_code) filter (where not is_cancellation and days_before <= 180)
             as n_distinct_products_180d,
+        -- Product and Manual cancellations; an invoice holding both counts once.
         count(distinct invoice) filter (where is_cancellation and days_before <= 180)
             as n_cancelled_invoices_180d,
         coalesce(-sum(line_amount) filter (where is_cancellation and days_before <= 180), 0)
             as cancelled_amount_180d,
-        arg_max(country, invoice_date) as last_country
+        arg_max(country, invoice_date) filter (where not is_manual) as last_country
     from history
     group by customer_id, cutoff_date
 )
