@@ -341,6 +341,7 @@ Chaque décision : ce qu'on a choisi, les alternatives écartées, pourquoi. Les
   - Le churn se décide une fois par trimestre. Des scores calculés par lot et servis tels quels, c'est le schéma le plus simple à vérifier, et la même table alimente l'API, l'appli et l'image.
   - Séparer les dépendances garde l'image petite et prouve, test à l'appui, que le service ne dépend pas de l'entraînement.
   - Copier explicitement les fichiers de service fait échouer la CI quand un import manque, au lieu de le découvrir en ligne.
+- **Correction (2026-11-28).** `load_scores` gardait en mémoire le premier fichier lu. Après la fusion de l'option B, Streamlit a bien récupéré le nouveau `scores.parquet`, mais l'appli en ligne a continué de servir l'ancien jusqu'à un redémarrage manuel. Le cache dépend désormais de la date de modification et de la taille du fichier : une nouvelle version est relue sans redémarrage. Un test le vérifie, et il échoue avec l'ancien code.
 - **Limites assumées.**
   - Les scores sont figés au 2011-12-10. Un nouveau trimestre demande de relancer ingest, transform et score, puis le LLM pour les nouveaux clients prioritaires.
   - L'effet décembre (probabilité moyenne de 58 %, 935 appels rentables) vient de l'unique décembre vu à l'entraînement. L'appli l'affiche.
@@ -364,6 +365,7 @@ Chaque décision : ce qu'on a choisi, les alternatives écartées, pourquoi. Les
   - **Version de Python.** Le formulaire proposait Python 3.14 par défaut, et non 3.12 comme l'annonçait la documentation : la version a été choisie à la main.
   - **Seul écart avec le lock.** Community Cloud remplace d'office `pyarrow` 26.0.1 par la 24.0.0, à cause d'un plantage connu (apache/arrow#50471). Vérifié en ligne : le fichier de scores se lit et l'appli affiche les mêmes chiffres qu'en local.
   - **Accès.** Un visiteur anonyme arrive sur l'appli, sans écran de connexion.
+  - **Mises à jour.** Un push sur `main` met à jour les fichiers de l'appli en ligne sans redémarrer son processus. Les données sont relues grâce à la correction de D-025. En revanche, Streamlit ne surveille que le dossier de l'appli : une modification de `src/` peut demander un redémarrage, depuis « Manage app » puis « Reboot app ».
 - **Alternatives.**
   - Hugging Face Spaces avec notre image Docker : payant depuis 2026, car les Spaces Docker exigent l'abonnement PRO.
   - Un autre hébergeur Docker (Render par exemple) : non évalué.
