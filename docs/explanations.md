@@ -10,25 +10,25 @@ their order). SHAP uses the features only, never the label.
 
 | feature | label | mean_abs_contribution | share_raising_risk |
 |---|---|---|---|
-| cutoff_month | month of the cutoff (season) | 0.586 | 0% |
-| n_purchase_days_180d | purchase days, last 180 days | 0.434 | 62% |
-| tenure_days_capped | days since first purchase (capped at 180) | 0.213 | 23% |
-| overdue_ratio | days since last purchase / usual gap | 0.171 | 39% |
-| avg_days_between_purchases | average days between purchases | 0.131 | 45% |
-| sales_180d | revenue, last 180 days (GBP) | 0.113 | 50% |
-| n_invoices_180d | invoices, last 180 days | 0.098 | 70% |
-| n_distinct_products_180d | distinct products, last 180 days | 0.079 | 62% |
-| sales_90d | revenue, last 90 days (GBP) | 0.072 | 54% |
-| avg_invoice_value_180d | average invoice (GBP) | 0.049 | 34% |
-| n_purchase_days_90d | purchase days, last 90 days | 0.048 | 88% |
-| recency_days | days since last purchase | 0.032 | 61% |
-| cancellation_rate_180d | cancelled / bought, last 180 days | 0.028 | 66% |
+| cutoff_month | month of the cutoff (season) | 0.573 | 0% |
+| n_purchase_days_180d | purchase days, last 180 days | 0.437 | 60% |
+| tenure_days_capped | days since first purchase (capped at 180) | 0.207 | 23% |
+| overdue_ratio | days since last purchase / usual gap | 0.169 | 40% |
+| avg_days_between_purchases | average days between purchases | 0.138 | 47% |
+| n_invoices_180d | invoices, last 180 days | 0.105 | 68% |
+| sales_180d | revenue, last 180 days (GBP) | 0.093 | 48% |
+| sales_90d | revenue, last 90 days (GBP) | 0.085 | 59% |
+| n_distinct_products_180d | distinct products, last 180 days | 0.077 | 60% |
+| avg_invoice_value_180d | average invoice (GBP) | 0.058 | 38% |
+| n_purchase_days_90d | purchase days, last 90 days | 0.055 | 88% |
+| recency_days | days since last purchase | 0.035 | 60% |
+| cancellation_rate_180d | cancelled / bought, last 180 days | 0.027 | 68% |
 | is_uk | UK customer | 0.019 | 88% |
-| cancelled_amount_180d | cancelled amount, last 180 days (GBP) | 0.016 | 74% |
-| n_invoices_90d | invoices, last 90 days | 0.011 | 97% |
-| n_purchase_days_30d | purchase days, last 30 days | 0.010 | 90% |
-| n_cancelled_invoices_180d | cancelled invoices, last 180 days | 0.007 | 82% |
-| is_one_time_buyer | single purchase day in 180 days | 0.000 | 0% |
+| n_invoices_90d | invoices, last 90 days | 0.019 | 94% |
+| cancelled_amount_180d | cancelled amount, last 180 days (GBP) | 0.017 | 56% |
+| n_cancelled_invoices_180d | cancelled invoices, last 180 days | 0.010 | 76% |
+| n_purchase_days_30d | purchase days, last 30 days | 0.008 | 92% |
+| is_one_time_buyer | single purchase day in 180 days | 0.000 | 33% |
 
 The month of the cutoff ranks high but is the same for every customer of a cutoff: it
 shifts the whole cutoff, it does not rank customers. Its effect is negative here because
@@ -45,39 +45,43 @@ do not exist for customers with a single purchase day.
 
 ### 1. Regular customer, highest risk: customer 15036
 
-Churn probability 73.5%. Raw score = base value -0.299 + season effect -0.520 + behaviour contributions.
+Churn probability 81.9%. Raw score = base value -0.307 + season effect -0.378 + behaviour contributions.
 
 | direction | rank | label | value | contribution |
 |---|---|---|---|---|
-| raises risk | 1 | days since last purchase / usual gap | 39 | +0.501 |
-| raises risk | 2 | purchase days, last 180 days | 2 | +0.351 |
-| raises risk | 3 | average invoice (GBP) | 106 | +0.219 |
-| lowers risk | 1 | average days between purchases | 2 | -0.078 |
-| lowers risk | 2 | distinct products, last 180 days | 49 | -0.005 |
+| raises risk | 1 | days since last purchase / usual gap | 39 | +0.573 |
+| raises risk | 2 | purchase days, last 180 days | 2 | +0.341 |
+| raises risk | 3 | average invoice (GBP) | 106 | +0.242 |
+| lowers risk | 1 | distinct products, last 180 days | 49 | -0.004 |
+| lowers risk | 2 | single purchase day in 180 days | 0 | -0.000 |
 
 ![Customer 1](figures/shap_customer_1.png)
 
-### 2. One-time buyer, highest risk: customer 14351
+### 2. One-time buyer, highest risk: customer 15098
 
-Churn probability 87.0%. Raw score = base value -0.299 + season effect -0.496 + behaviour contributions.
+Churn probability 92.8%. Raw score = base value -0.307 + season effect -0.382 + behaviour contributions.
 
 | direction | rank | label | value | contribution |
 |---|---|---|---|---|
-| raises risk | 1 | distinct products, last 180 days | 1 | +0.452 |
-| raises risk | 2 | purchase days, last 180 days | 1 | +0.429 |
-| raises risk | 3 | days since first purchase (capped at 180) | 65 | +0.319 |
+| raises risk | 1 | cancelled / bought, last 180 days | 0.98 | +0.521 |
+| raises risk | 2 | cancelled amount, last 180 days (GBP) | 39,267 | +0.503 |
+| raises risk | 3 | distinct products, last 180 days | 1 | +0.458 |
+| lowers risk | 1 | cancelled invoices, last 180 days | 2 | -0.089 |
+| lowers risk | 2 | average invoice (GBP) | 13,306 | -0.088 |
+| lowers risk | 3 | revenue, last 90 days (GBP) | 39,916 | -0.058 |
 
 ![Customer 2](figures/shap_customer_2.png)
 
-### 3. Regular customer, lowest risk: customer 13694
+### 3. Regular customer, lowest risk: customer 14646
 
-Churn probability 0.7%. Raw score = base value -0.299 + season effect -0.335 + behaviour contributions.
+Churn probability 0.6%. Raw score = base value -0.307 + season effect -0.245 + behaviour contributions.
 
 | direction | rank | label | value | contribution |
 |---|---|---|---|---|
-| raises risk | 1 | UK customer | 1 | +0.009 |
-| lowers risk | 1 | purchase days, last 180 days | 19 | -1.344 |
-| lowers risk | 2 | purchase days, last 90 days | 8 | -0.396 |
-| lowers risk | 3 | invoices, last 180 days | 28 | -0.395 |
+| raises risk | 1 | cancelled / bought, last 180 days | 0.0039 | +0.031 |
+| raises risk | 2 | distinct products, last 180 days | 384 | +0.019 |
+| lowers risk | 1 | purchase days, last 180 days | 20 | -1.561 |
+| lowers risk | 2 | purchase days, last 90 days | 9 | -0.690 |
+| lowers risk | 3 | invoices, last 180 days | 30 | -0.384 |
 
 ![Customer 3](figures/shap_customer_3.png)

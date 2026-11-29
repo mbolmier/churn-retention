@@ -1,7 +1,8 @@
 -- Manual cancellation lines: stock code M on a C invoice. They are not products, so
 -- stg_transactions drops them (D-012), yet some cancel a whole order that stg_transactions
--- keeps. Used only for the value of a customer in the gain curve (D-021), never for model
--- features. Same exact-copy rule as stg_transactions.
+-- keeps. Subtracted from the value of a customer in the gain curve (D-021), and counted by
+-- the cancellation features like any other cancellation (D-027). Same exact-copy rule as
+-- stg_transactions.
 with source as (
     select * from {{ source('raw', 'online_retail') }}
 ),
