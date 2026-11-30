@@ -8,10 +8,6 @@ data/
 .env.*
 !.env.example
 
-# Local assistant configuration
-CLAUDE.md
-.claude/
-
 # Python
 .venv/
 __pycache__/
