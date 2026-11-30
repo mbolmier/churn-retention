@@ -1,14 +1,14 @@
 [
   {
     "started": "2026-11-25T19:38:57",
-    "commit": "e5b846b",
+    "commit": "30c7629",
     "prompt_version": "retention-v3",
     "model": "claude-opus-5-5",
     "control_model": null,
     "effort": "low",
     "context": "claude-code print mode, user settings loaded (incl. ~/.claude/CLAUDE.md), empty cwd",
     "second_look": false,
-    "note": "first answer of the test sample, prompt frozen at v3 after the dev sample (reconstructed from docs/llm_evaluation.md at 82b0d56 and the run log; answers in stale.jsonl)",
+    "note": "first answer of the test sample, prompt frozen at v3 after the dev sample (reconstructed from docs/llm_evaluation.md at 355bcd1 and the run log; answers in stale.jsonl)",
     "eval": {
       "accepted on the first answer": 50,
       "accepted after one retry": 0,
@@ -21,14 +21,14 @@
   },
   {
     "started": "2026-11-25T19:45:10",
-    "commit": "e5b846b + uncommitted (control arm, committed as 151d932)",
+    "commit": "30c7629 + uncommitted (control arm, committed as bfe3217)",
     "prompt_version": "retention-v3",
     "model": "claude-opus-5-5",
     "control_model": "claude-haiku-5-5",
     "effort": "low",
     "context": "claude-code print mode, user settings loaded (incl. ~/.claude/CLAUDE.md), empty cwd",
     "second_look": false,
-    "note": "control arm added after reading the first run, because no guardrail had fired; eval answers replayed from the cache (reconstructed from docs/llm_evaluation.md at 82b0d56; answers in stale.jsonl)",
+    "note": "control arm added after reading the first run, because no guardrail had fired; eval answers replayed from the cache (reconstructed from docs/llm_evaluation.md at 355bcd1; answers in stale.jsonl)",
     "eval": {
       "accepted on the first answer": 50,
       "accepted after one retry": 0,
@@ -48,7 +48,7 @@
   },
   {
     "started": "2026-11-25T19:58:28",
-    "commit": "9b47829 + uncommitted (docs/decisions.md only)",
+    "commit": "5899656 + uncommitted (docs/decisions.md only)",
     "prompt_version": "retention-v3",
     "model": "claude-opus-5-5",
     "control_model": "claude-haiku-5-5",
@@ -75,7 +75,7 @@
   },
   {
     "started": "2026-11-28T10:02:22",
-    "commit": "3fe3a71 + uncommitted (regenerated reports and figures, README, docs/decisions.md; no code change)",
+    "commit": "161fde0 + uncommitted (regenerated reports and figures, README, docs/decisions.md; no code change)",
     "prompt_version": "retention-v3",
     "model": "claude-opus-5-5",
     "control_model": "claude-haiku-5-5",
