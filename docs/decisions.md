@@ -1,473 +1,473 @@
-# Journal des décisions
+# Decision log
 
-Chaque décision : ce qu'on a choisi, les alternatives écartées, pourquoi. Les plus récentes en bas.
+Each decision: what was chosen, the rejected alternatives, and why. The most recent are at the bottom.
 
-## D-001 — Gestion de l'environnement : uv, Python 3.12, `uv.lock` versionné
+## D-001 — Environment management: uv, Python 3.12, versioned `uv.lock`
 
-- **Décision.** uv gère Python et les dépendances. Python est figé en 3.12 (`.python-version`, `requires-python = ">=3.12,<3.13"`). Le fichier `uv.lock` est versionné et la CI lance `uv sync --locked`, qui échoue si le lock n'est plus à jour.
+- **Decision.** uv manages Python and the dependencies. Python is pinned to 3.12 (`.python-version`, `requires-python = ">=3.12,<3.13"`). The `uv.lock` file is versioned and CI runs `uv sync --locked`, which fails if the lock is out of date.
 - **Alternatives.** pip + `requirements.txt`, Poetry, conda.
-- **Pourquoi.** uv installe en quelques secondes et un seul outil gère à la fois la version de Python et les bibliothèques. Le lock garantit que la CI, la démo et ma machine utilisent exactement les mêmes versions. Python 3.12 parce que LightGBM et SHAP ne sont pas encore fiables sur 3.15.
+- **Why.** uv installs in a few seconds, and a single tool manages both the Python version and the libraries. The lock guarantees that CI, the demo and my machine use exactly the same versions. Python 3.12 because LightGBM and SHAP are not yet reliable on 3.15.
 
-## D-002 — Structure en `src/` et paquet `churn`
+## D-002 — `src/` layout and `churn` package
 
-- **Décision.** Le code vit dans `src/churn/` et s'installe comme un paquet ; les tests (`tests/`) importent `churn` comme n'importe quelle bibliothèque.
-- **Alternatives.** Scripts à plat à la racine, notebooks.
-- **Pourquoi.** Avec `src/`, un test ne peut pas réussir « par hasard » en important un fichier du dossier courant : il teste le paquet réellement installé. Les mêmes fonctions servent ensuite au pipeline, à l'API et à l'appli, sans copier-coller.
+- **Decision.** The code lives in `src/churn/` and is installed as a package; the tests (`tests/`) import `churn` like any other library.
+- **Alternatives.** Flat scripts at the root, notebooks.
+- **Why.** With `src/`, a test cannot pass "by accident" by importing a file from the current folder: it tests the package as actually installed. The same functions then serve the pipeline, the API and the app, without copy-pasting.
 
-## D-003 — Qualité : ruff et pytest
+## D-003 — Quality: ruff and pytest
 
-- **Décision.** ruff fait à la fois le lint et le formatage (règles E, F, I, B, UP, SIM ; lignes de 100 caractères). pytest lance les tests.
-- **Alternatives.** flake8 + black + isort (trois outils pour le même travail), pylint.
-- **Pourquoi.** Un seul outil, très rapide, qui couvre les erreurs courantes, l'ordre des imports et les bugs probables. Les règles choisies attrapent de vrais problèmes sans noyer le code sous les avertissements.
+- **Decision.** ruff does both linting and formatting (rules E, F, I, B, UP, SIM; 100-character lines). pytest runs the tests.
+- **Alternatives.** flake8 + black + isort (three tools for the same job), pylint.
+- **Why.** A single, very fast tool that covers common errors, import order and likely bugs. The chosen rules catch real problems without drowning the code in warnings.
 
-## D-004 — CI GitHub Actions sur chaque PR et sur `main`
+## D-004 — GitHub Actions CI on every PR and on `main`
 
-- **Décision.** À chaque PR et à chaque push sur `main` : installation verrouillée, `ruff check`, `ruff format --check`, `pytest`. Le build Docker s'ajoutera à l'étape 8.
-- **Alternatives.** Hooks pre-commit seuls, CI seulement sur `main`.
-- **Pourquoi.** Une PR ne se fusionne que si tout est vert, ce qui empêche de casser `main`. Un hook local se contourne facilement ; la CI non.
-- **Précision.** Les actions tierces (ici `astral-sh/setup-uv`) sont figées sur le SHA d'un commit, avec la version en commentaire : un tag peut être déplacé vers du code différent, un SHA non. Les actions maintenues par GitHub (`actions/checkout`) gardent leur tag majeur.
+- **Decision.** On every PR and every push to `main`: locked install, `ruff check`, `ruff format --check`, `pytest`. The Docker build will be added in step 8.
+- **Alternatives.** Pre-commit hooks only, CI on `main` only.
+- **Why.** A PR is merged only if everything is green, which keeps `main` from breaking. A local hook is easy to bypass; CI is not.
+- **Note.** Third-party actions (here `astral-sh/setup-uv`) are pinned to a commit SHA, with the version in a comment: a tag can be moved to different code, a SHA cannot. Actions maintained by GitHub (`actions/checkout`) keep their major tag.
 
-## D-005 — Une branche et une PR par étape
+## D-005 — One branch and one PR per step
 
-- **Décision.** Chaque étape du plan est développée sur sa propre branche, ouverte en PR, relue puis fusionnée dans `main`.
-- **Alternatives.** Commits directs sur `main`.
-- **Pourquoi.** La CI valide chaque étape avant fusion, chaque diff est relu avant d'entrer dans `main`, et l'historique GitHub montre une démarche par étapes.
+- **Decision.** Each step of the plan is developed on its own branch, opened as a PR, reviewed, then merged into `main`.
+- **Alternatives.** Direct commits to `main`.
+- **Why.** CI validates each step before it is merged, each diff is reviewed before it enters `main`, and the GitHub history shows a step-by-step approach.
 
-## D-006 — Ingestion « ELT » : aucune ligne filtrée avant dbt
+## D-006 — "ELT" ingestion: no row filtered before dbt
 
-- **Décision.** L'ingestion télécharge le zip s'il manque, lit les deux feuilles, renomme les colonnes et fixe les types. Elle ne supprime ni ne corrige aucune ligne. Tout le nettoyage se fera en SQL dans dbt (étape 4).
-- **Alternatives.** Nettoyer directement en pandas pendant l'ingestion (approche « ETL »).
-- **Pourquoi.** Les données brutes restent intactes : l'audit mesure ce qui a vraiment été publié, et chaque règle de nettoyage est écrite une seule fois, en SQL versionné et testé. Si une règle change, on relance dbt sans relire l'Excel.
+- **Decision.** Ingestion downloads the zip if it is missing, reads both sheets, renames the columns and sets the types. It neither deletes nor corrects any row. All the cleaning will be done in SQL, in dbt (step 4).
+- **Alternatives.** Cleaning directly in pandas during ingestion (an "ETL" approach).
+- **Why.** The raw data stays intact: the audit measures what was actually published, and each cleaning rule is written only once, in versioned and tested SQL. If a rule changes, dbt is rerun without reading the Excel file again.
 
-## D-007 — Cache Parquet, puis table brute `raw.online_retail` dans DuckDB
+## D-007 — Parquet cache, then the raw table `raw.online_retail` in DuckDB
 
-- **Décision.** Le xlsx (≈ 33 s de lecture) n'est lu qu'une fois et mis en cache dans `data/interim/online_retail_ii.parquet` (11 Mo). DuckDB recrée ensuite la table `raw.online_retail` depuis ce fichier, en moins d'une seconde. `--rebuild` force la relecture de l'Excel. Le téléchargement passe par un fichier temporaire, renommé seulement si c'est bien un zip.
-- **Alternatives.** Relire l'Excel à chaque fois ; lire l'Excel directement avec l'extension Excel de DuckDB ; une base serveur (PostgreSQL).
-- **Pourquoi.** Parquet est colonnaire, typé et compressé : c'est le format d'échange standard en data. DuckDB est un moteur SQL analytique sans serveur, dans un simple fichier, ce qui suffit largement pour un million de lignes. Lire l'Excel avec pandas permet de forcer les types colonne par colonne ; l'inférence automatique de DuckDB aurait été risquée sur des colonnes mixtes.
+- **Decision.** The xlsx (≈ 33 s to read) is read only once and cached in `data/interim/online_retail_ii.parquet` (11 MB). DuckDB then rebuilds the `raw.online_retail` table from this file in under a second. `--rebuild` forces the Excel file to be read again. The download goes through a temporary file, renamed only if it really is a zip.
+- **Alternatives.** Reading the Excel file every time; reading it directly with DuckDB's Excel extension; a server database (PostgreSQL).
+- **Why.** Parquet is columnar, typed and compressed: it is the standard exchange format in data work. DuckDB is a serverless analytical SQL engine in a single file, which is plenty for a million rows. Reading the Excel file with pandas makes it possible to force the types column by column; DuckDB's automatic type inference would have been risky on mixed columns.
 
-## D-008 — Types et traçabilité des lignes
+## D-008 — Types and row traceability
 
-- **Décision.** `invoice` et `stock_code` sont stockés en texte, `customer_id` en entier qui accepte les valeurs manquantes, `invoice_date` en timestamp. Chaque ligne garde `source_sheet` et `source_row`, son numéro de ligne dans l'Excel.
-- **Alternatives.** Laisser pandas deviner les types.
-- **Pourquoi.** Les factures et les codes mélangent chiffres et lettres (`C489449`, `85123A`). Deviné en nombre, `489434` deviendrait `489434.0` et le préfixe `C` des annulations casserait la colonne. Les deux colonnes de traçabilité permettent de remonter n'importe quelle ligne jusqu'au fichier, et de prouver que la période en double entre les deux feuilles est une copie exacte.
+- **Decision.** `invoice` and `stock_code` are stored as text, `customer_id` as a nullable integer, `invoice_date` as a timestamp. Each row keeps `source_sheet` and `source_row`, its row number in the Excel file.
+- **Alternatives.** Letting pandas guess the types.
+- **Why.** Invoices and codes mix digits and letters (`C489449`, `85123A`). Guessed as a number, `489434` would become `489434.0`, and the `C` prefix of cancellations would break the column. The two traceability columns make it possible to trace any row back to the file, and to prove that the period duplicated across the two sheets is an exact copy.
 
-## D-009 — Audit de qualité écrit en code, rapport versionné
+## D-009 — Quality audit written as code, versioned report
 
-- **Décision.** `uv run python -m churn.audit` exécute des contrôles SQL (doublons, chevauchement des feuilles, valeurs manquantes, annulations, codes non-produits, anomalies de prix et de quantité) et écrit `docs/data_audit.md`. Chaque contrôle est testé sur un mini fichier synthétique où chaque piège apparaît une fois.
-- **Alternatives.** Un notebook d'exploration.
-- **Pourquoi.** Le rapport se régénère en une commande, et ses chiffres justifient chaque règle de nettoyage de l'étape 4. Un notebook ne se teste pas et vieillit dès que les données changent.
+- **Decision.** `uv run python -m churn.audit` runs SQL checks (duplicates, sheet overlap, missing values, cancellations, non-product codes, price and quantity anomalies) and writes `docs/data_audit.md`. Each check is tested on a small synthetic file in which each pitfall appears once.
+- **Alternatives.** An exploration notebook.
+- **Why.** The report is regenerated with one command, and its figures justify each cleaning rule of step 4. A notebook cannot be tested and goes stale as soon as the data changes.
 
-## D-010 — Définition du churn : N = 90 jours, clients actifs, nouveaux clients gardés (décision métier)
+## D-010 — Churn definition: N = 90 days, active customers, new customers kept (business decision)
 
-- **Décision.** À une date de coupure, on score les clients **actifs** : ceux qui ont acheté au moins une fois dans les 90 jours précédents (population B). Un client est **parti** (churn = 1) s'il n'achète rien dans les 90 jours qui suivent la coupure. Un achat = un jour avec au moins une ligne de vente d'un produit ; une annulation ultérieure ne l'efface pas. Les nouveaux clients (un seul jour d'achat dans les 180 jours avant la coupure, voir D-014) restent dans la population ; leurs métriques seront aussi publiées à part.
-- **Alternatives.** N = 60 jours (41 % des « partis » rachètent dans les 90 jours suivants : trop de faux départs), N = 120 (7 coupures d'entraînement seulement), N = 180 (1 coupure d'entraînement). Population A, tous les acheteurs des 12 derniers mois : taux de churn de 55-66 %, car beaucoup sont déjà dormants. Exclure les acheteurs à un seul achat.
-- **Pourquoi.** 81 % des retours ont lieu en moins de 90 jours, et un trimestre est un cycle d'achat naturel en B2B. Scorer les actifs permet de prédire un vrai passage d'actif à inactif, sur lequel une action de rétention peut encore jouer ; les dormants relèvent d'une campagne de reconquête. Le deuxième achat d'un nouveau client est un levier classique : on ne l'exclut pas. Limite assumée : environ 31 % des clients étiquetés partis rachètent dans le trimestre suivant. Le churn hors contrat n'est jamais définitif ; on prédit « inactif au prochain trimestre ».
+- **Decision.** At a cutoff date, the **active** customers are scored: those who bought at least once in the previous 90 days (population B). A customer has **churned** (churn = 1) if they buy nothing in the 90 days after the cutoff. A purchase = a day with at least one sales line for a product; a later cancellation does not erase it. New customers (a single purchase day in the 180 days before the cutoff, see D-014) stay in the population; their metrics will also be published separately.
+- **Alternatives.** N = 60 days (41% of "churned" customers buy again within the following 90 days: too many false departures), N = 120 (only 7 training cutoffs), N = 180 (1 training cutoff). Population A, all buyers of the last 12 months: a churn rate of 55-66%, because many are already dormant. Excluding one-purchase buyers.
+- **Why.** 81% of returns happen within 90 days, and a quarter is a natural buying cycle in B2B. Scoring active customers makes it possible to predict a real switch from active to inactive, where a retention action can still make a difference; dormant customers are a matter for a win-back campaign. A new customer's second purchase is a classic lever: it is not excluded. Accepted limitation: about 31% of the customers labelled churned buy again in the following quarter. Non-contractual churn is never final; what is predicted is "inactive next quarter".
 
-## D-011 — Coupures mensuelles en trois rôles : entraînement, validation, test
+## D-011 — Monthly cutoffs in three roles: training, validation, test
 
-- **Décision.** Coupures au 1er de chaque mois à partir du 2010-06-01. Test : la dernière coupure dont la fenêtre de 90 jours tient dans les données (2011-09-01). Validation : la dernière coupure dont la fenêtre se termine avant le test (2011-06-01). Entraînement : les coupures dont la fenêtre se termine avant la validation (10 coupures, de 2010-06-01 à 2011-03-01). Les coupures intermédiaires, dont la fenêtre chevaucherait la suivante, sont écartées.
-- **Alternatives.** Partir de 2010-12-01 (un an d'historique, mais 4 coupures d'entraînement et aucune avant Noël). Pas de coupure de validation. Validation croisée aléatoire ou groupée par client.
-- **Pourquoi.** Le churn est très saisonnier (31 % en septembre 2010 contre 58 % en décembre, coupures d'entraînement uniquement) : l'entraînement doit contenir la saison du test, ce qu'offre le départ en juin 2010. La validation sert à régler l'arrêt anticipé, la calibration et les seuils sans jamais toucher au test. Avec des fenêtres qui se chevauchent, toute validation aléatoire laisserait le modèle voir des achats qui font le label d'un autre exemple. Contrepartie : les premières coupures n'ont que six mois d'historique, donc les features utilisent des fenêtres de 180 jours au plus.
+- **Decision.** Cutoffs on the 1st of each month from 2010-06-01. Test: the last cutoff whose 90-day window fits in the data (2011-09-01). Validation: the last cutoff whose window ends before the test (2011-06-01). Training: the cutoffs whose window ends before validation (10 cutoffs, from 2010-06-01 to 2011-03-01). The cutoffs in between, whose window would overlap the next one, are discarded.
+- **Alternatives.** Starting from 2010-12-01 (one year of history, but 4 training cutoffs and none before Christmas). No validation cutoff. Random or customer-grouped cross-validation.
+- **Why.** Churn is highly seasonal (31% in September 2010 against 58% in December, training cutoffs only): training must contain the season of the test, which starting in June 2010 provides. Validation is used to tune early stopping, calibration and thresholds without ever touching the test. With overlapping windows, any random validation would let the model see purchases that make up another example's label. The trade-off: the first cutoffs only have six months of history, so the features use windows of at most 180 days.
 
-## D-012 — Règles de nettoyage (modèle `stg_transactions`)
+## D-012 — Cleaning rules (model `stg_transactions`)
 
-- **Décision.** À partir des 1 067 371 lignes brutes, on applique, dans l'ordre :
-  - suppression des copies exactes : la période en double entre les deux feuilles (22 523 lignes) et les répétitions dans une même feuille (11 812) ;
-  - lignes sans Customer ID retirées ;
-  - factures d'ajustement « A » retirées ;
-  - codes non-produits retirés (POST, M, frais bancaires…) ;
-  - prix nuls ou négatifs retirés ;
-  - quantité cohérente avec le type de facture : positive pour une vente, négative pour une annulation.
+- **Decision.** Starting from the 1,067,371 raw rows, the following rules are applied, in order:
+  - removal of exact copies: the period duplicated across the two sheets (22,523 rows) and repeats within a single sheet (11,812);
+  - rows without a Customer ID removed;
+  - "A" adjustment invoices removed;
+  - non-product codes removed (POST, M, bank charges…);
+  - zero or negative prices removed;
+  - quantity consistent with the invoice type: positive for a sale, negative for a cancellation.
 
-  Il reste 794 163 lignes, dont 17 586 lignes d'annulation conservées.
-- **Alternatives.** Garder les doublons internes à une feuille (ce pourraient être de vraies lignes répétées) ; supprimer les annulations ; garder les frais de port dans le CA.
-- **Pourquoi.** Chaque règle s'applique ligne par ligne, sans calcul sur l'historique d'un client, donc aucune ne fait entrer d'information future. Le churn se définit par client : une ligne sans client est inutilisable (c'est 15 % du CA, une limite du projet). Les doublons internes ne représentent que 1,1 % des lignes et ressemblent à des doubles exports, donc on les supprime. Les annulations sont gardées pour les features (taux d'annulation), à leur propre date. Les frais et ajustements ne disent rien du comportement d'achat.
+  794,163 rows remain, including 17,586 cancellation rows that are kept.
+- **Alternatives.** Keeping the duplicates within a sheet (they could be genuinely repeated rows); removing cancellations; keeping shipping costs in revenue.
+- **Why.** Each rule applies row by row, without any computation over a customer's history, so none of them lets future information in. Churn is defined per customer: a row without a customer is unusable (that is 15% of revenue, a limitation of the project). Duplicates within a sheet are only 1.1% of rows and look like double exports, so they are removed. Cancellations are kept for the features (cancellation rate), at their own date. Fees and adjustments say nothing about buying behaviour.
 
-## D-013 — Pipeline dbt en couches, features et labels séparés, test « voyage dans le temps »
+## D-013 — Layered dbt pipeline, separate features and labels, "time travel" test
 
-- **Décision.** Le pipeline dbt est organisé en trois couches :
-  - `staging` : `stg_transactions`, le nettoyage ;
-  - `intermediate` : `int_purchase_days` (jours d'achat), `int_cutoffs` (coupures et rôles), `int_customer_cutoffs` (population) ;
-  - `marts` : `customer_features`, `churn_labels` et `churn_dataset` (la jointure des deux, seule table lue par l'entraînement).
+- **Decision.** The dbt pipeline is organised in three layers:
+  - `staging`: `stg_transactions`, the cleaning;
+  - `intermediate`: `int_purchase_days` (purchase days), `int_cutoffs` (cutoffs and roles), `int_customer_cutoffs` (population);
+  - `marts`: `customer_features`, `churn_labels` and `churn_dataset` (the join of the two, the only table that training reads).
 
-  Les coupures sont paramétrées par des variables dbt : N, première coupure, fin des données. Une coupure « score » au 2011-12-10, sans label, fait passer la démo par le même pipeline que l'entraînement. Les features utilisent des fenêtres de 30, 90 et 180 jours :
-  - récence, ancienneté et nombre de jours d'achat ;
-  - factures, chiffre d'affaires, panier moyen et produits distincts ;
-  - annulations ;
-  - écart moyen entre achats et ratio de retard (récence / écart moyen) ;
-  - pays et mois de la coupure.
-- **Alternatives.** Features en pandas ; une seule requête pour les features et le label ; coupures déduites des données.
-- **Pourquoi.**
-  - **Séparation features / labels.** `customer_features` ne lit que les transactions d'avant la coupure (une seule ligne de jointure le garantit) ; `churn_labels` ne lit que la fenêtre qui suit. La séparation est visible dans le code.
-  - **Tests dbt.** Ils vérifient l'unicité, les rôles des coupures, l'absence d'achat postérieur à la coupure dans les features et des labels présents partout sauf au score.
-  - **Tests pytest sur données synthétiques.** Ils vérifient que le SQL reproduit exactement l'analyse pandas de l'étape 3, et sur les données réelles les 12 coupures concordent. Le test « voyage dans le temps » recalcule les features d'une coupure sur des données coupées juste avant elle, et elles doivent être identiques. Les deux tests (le test dbt et le voyage dans le temps) ont été vérifiés en introduisant volontairement deux fuites : une feature qui voit les achats futurs, puis des annulations futures.
+  The cutoffs are parameterised by dbt variables: N, first cutoff, end of the data. A "score" cutoff on 2011-12-10, with no label, puts the demo through the same pipeline as training. The features use 30-, 90- and 180-day windows:
+  - recency, tenure and number of purchase days;
+  - invoices, revenue, average basket and distinct products;
+  - cancellations;
+  - average gap between purchases and overdue ratio (recency / average gap);
+  - country and month of the cutoff.
+- **Alternatives.** Features in pandas; a single query for the features and the label; cutoffs derived from the data.
+- **Why.**
+  - **Separating features and labels.** `customer_features` only reads the transactions before the cutoff (a single join line guarantees it); `churn_labels` only reads the window that follows. The separation is visible in the code.
+  - **dbt tests.** They check uniqueness, the cutoff roles, the absence of any purchase after the cutoff in the features, and that labels are present everywhere except at the scoring cutoff.
+  - **pytest tests on synthetic data.** They check that the SQL exactly reproduces the pandas analysis of step 3, and on the real data the 12 cutoffs match. The "time travel" test recomputes the features of a cutoff on data truncated just before it, and they must be identical. Both tests (the dbt test and the time travel test) were checked by deliberately introducing two leaks: a feature that sees future purchases, then future cancellations.
 
-## D-014 — Correction après relecture : toutes les features regardent 180 jours au plus
+## D-014 — Fix after review: every feature looks back 180 days at most
 
-- **Décision.** Les features qui utilisaient tout l'historique avant la coupure sont ramenées à 180 jours :
-  - l'ancienneté devient `tenure_days_capped`, plafonnée à 180 jours ;
-  - le statut « un seul achat », l'écart moyen entre achats et le ratio de retard sont calculés sur 180 jours ;
-  - le nombre total de jours d'achat est retiré (`n_purchase_days_180d` le remplace).
+- **Decision.** The features that used the full history before the cutoff are brought down to 180 days:
+  - tenure becomes `tenure_days_capped`, capped at 180 days;
+  - the "single purchase" status, the average gap between purchases and the overdue ratio are computed over 180 days;
+  - the total number of purchase days is removed (`n_purchase_days_180d` replaces it).
 
-  Un « nouveau client » devient donc un client avec un seul jour d'achat dans les 180 jours avant la coupure.
-- **Alternatives.** Garder l'historique complet ; repousser la première coupure à décembre 2010 pour avoir un an d'historique partout (D-011 a écarté cette option).
-- **Pourquoi.** Les données commencent le 2009-12-01 : la première coupure ne voit que 182 jours d'historique, le test 639. Avec l'historique complet, l'ancienneté maximale passait de 182 jours (première coupure) à 639 (test), et la part de clients « à un seul achat » de 36 % à 12 %. Ce n'était pas une fuite, mais une dérive : un modèle à arbres ne sait pas extrapoler au-delà des valeurs vues à l'entraînement, et les clients antérieurs à décembre 2009 passaient à tort pour nouveaux. Après correction, la part de clients à un seul achat est de 34 % en entraînement, 40 % en validation et 33 % en test.
+  A "new customer" is therefore a customer with a single purchase day in the 180 days before the cutoff.
+- **Alternatives.** Keeping the full history; moving the first cutoff later, to December 2010, to have a year of history everywhere (D-011 rejected that option).
+- **Why.** The data starts on 2009-12-01: the first cutoff sees only 182 days of history, the test 639. With the full history, the maximum tenure went from 182 days (first cutoff) to 639 (test), and the share of "one-time" customers from 36% to 12%. This was not leakage but drift: a tree model cannot extrapolate beyond the values seen in training, and customers dating from before December 2009 wrongly looked new. After the fix, the share of one-time customers is 34% in training, 40% in validation and 33% in test.
 
-  La relecture a aussi montré que le test « voyage dans le temps » ne couvrait ni les lignes datées pile un jour de coupure, ni un changement de pays, ni plusieurs produits. Le jeu synthétique les contient désormais. Deux fuites volontaires, une annulation du jour de coupure et un pays pris sur tout l'historique, sont maintenant détectées.
+  The review also showed that the "time travel" test covered neither rows dated exactly on a cutoff day, nor a change of country, nor several products. The synthetic dataset now contains them. Two deliberate leaks, a cancellation on the cutoff day and a country taken from the full history, are now detected.
 
-## D-015 — Features du modèle : une liste explicite, `cutoff_month` testé à part
+## D-015 — Model features: an explicit list, `cutoff_month` tested separately
 
-- **Décision.** Le modèle lit 18 colonnes de comportement de `marts.churn_dataset`, listées une par une dans `churn.modeling.BEHAVIOUR_FEATURES` :
-  - récence, ancienneté plafonnée et statut « un seul achat » ;
-  - jours d'achat sur 30, 90 et 180 jours, factures sur 90 et 180 jours ;
-  - chiffre d'affaires sur 90 et 180 jours, panier moyen, produits distincts ;
-  - annulations (nombre, montant, taux) ;
-  - écart moyen entre achats, ratio de retard ;
-  - client britannique ou non.
+- **Decision.** The model reads 18 behaviour columns from `marts.churn_dataset`, listed one by one in `churn.modeling.BEHAVIOUR_FEATURES`:
+  - recency, capped tenure and "single purchase" status;
+  - purchase days over 30, 90 and 180 days, invoices over 90 and 180 days;
+  - revenue over 90 and 180 days, average basket, distinct products;
+  - cancellations (count, amount, rate);
+  - average gap between purchases, overdue ratio;
+  - UK customer or not.
 
-  Sont exclus : `customer_id`, `cutoff_date`, `split`, `last_purchase_day` (une date, qui repère la coupure), `last_country` (texte, remplacé par `is_uk`) et bien sûr `churned`. Un test vérifie que les deux listes ne se croisent pas. Les booléens deviennent 0/1. L'écart moyen et le ratio de retard sont vides pour les clients à un seul achat (exactement eux) : LightGBM gère ces valeurs vides, la régression logistique les remplace par la médiane d'entraînement, et `is_one_time_buyer` dit déjà au modèle qu'elles manquaient. `cutoff_month` est évalué avec et sans, sur la validation ; il n'est gardé que s'il améliore la PR-AUC de validation.
-- **Alternatives.** Prendre toutes les colonnes sauf une liste noire (`select *`) ; encoder le pays (37 valeurs, dont beaucoup très rares) ; garder `cutoff_month` d'office.
-- **Pourquoi.** Une liste blanche ne laisse entrer aucune nouvelle colonne par accident si le pipeline dbt évolue. Dans une même coupure, `cutoff_month` a la même valeur pour tous les clients : il ne peut pas changer leur ordre, seulement le niveau des probabilités (ou des interactions). À l'entraînement, il sert surtout à reconnaître la coupure (10 mois distincts) et à apprendre le taux de churn d'une saison observée une seule fois. C'est utile si la saison se répète, risqué sinon : on le juge sur la validation.
+  Excluded: `customer_id`, `cutoff_date`, `split`, `last_purchase_day` (a date, which identifies the cutoff), `last_country` (text, replaced by `is_uk`) and of course `churned`. A test checks that the two lists do not overlap. Booleans become 0/1. The average gap and the overdue ratio are empty for single-purchase customers (and only for them): LightGBM handles these empty values, the logistic regression replaces them with the training median, and `is_one_time_buyer` already tells the model they were missing. `cutoff_month` is evaluated with and without, on validation; it is kept only if it improves the validation PR-AUC.
+- **Alternatives.** Taking every column except a denylist (`select *`); encoding the country (37 values, many of them very rare); keeping `cutoff_month` by default.
+- **Why.** An allowlist lets no new column in by accident if the dbt pipeline changes. Within a cutoff, `cutoff_month` has the same value for every customer: it cannot change their order, only the level of the probabilities (or interactions). In training, it mostly serves to recognise the cutoff (10 distinct months) and to learn the churn rate of a season observed only once. That is useful if the season repeats, risky otherwise: it is judged on validation.
 
-## D-016 — Baselines : règle RFM sans apprentissage et régression logistique
+## D-016 — Baselines: an RFM rule without learning and a logistic regression
 
-- **Décision.** Deux références que LightGBM doit battre :
-  - **Règle RFM.** Pour chaque client, son rang (percentile) parmi les lignes d'entraînement en récence (plus c'est ancien, plus c'est risqué), en fréquence (`n_purchase_days_180d`) et en montant (`sales_180d`, moins c'est élevé, plus c'est risqué). Le risque est la moyenne des trois rangs. La règle n'utilise jamais le label ; seules les distributions d'entraînement servent de référence.
-  - **Régression logistique.** Les comptages et montants (et le ratio de retard) passent par `log1p`, les valeurs vides sont remplacées par la médiane, puis tout est standardisé. Chaque étape est ajustée sur `split = 'train'` seulement (pipeline scikit-learn). La force de régularisation `C` est choisie parmi {0,01 ; 0,1 ; 1 ; 10} sur la PR-AUC de validation.
-- **Alternatives.** Quintiles RFM 1-5 (beaucoup d'ex-æquo, ce qui fausse le top 10 %) ; la récence seule ; pas de régression logistique.
-- **Pourquoi.** La règle RFM est ce qu'un commercial ferait sans data science : si le modèle ne la bat pas, il ne sert à rien. La régression logistique montre ce que l'on gagne avec un modèle simple et lisible. Les rangs continus évitent les ex-æquo des quintiles. Le `log1p` ramène les montants très asymétriques (de 1 £ à 180 000 £) à une échelle où un modèle linéaire peut les utiliser.
+- **Decision.** Two references that LightGBM has to beat:
+  - **RFM rule.** For each customer, their rank (percentile) among the training rows in recency (the older, the riskier), in frequency (`n_purchase_days_180d`) and in monetary value (`sales_180d`; the lower, the riskier). The risk is the mean of the three ranks. The rule never uses the label; only the training distributions serve as a reference.
+  - **Logistic regression.** Counts and amounts (and the overdue ratio) go through `log1p`, empty values are replaced by the median, then everything is standardised. Each step is fitted on `split = 'train'` only (scikit-learn pipeline). The regularisation strength `C` is chosen among {0.01, 0.1, 1, 10} on the validation PR-AUC.
+- **Alternatives.** RFM quintiles 1-5 (many ties, which distorts the top 10%); recency alone; no logistic regression.
+- **Why.** The RFM rule is what an account manager would do without data science: if the model does not beat it, it is useless. The logistic regression shows what a simple, readable model gains. Continuous ranks avoid the ties of quintiles. `log1p` brings the highly skewed amounts (from £1 to £180,000) to a scale that a linear model can use.
 
-## D-017 — LightGBM : réglages, calibration et seuil sur la validation, test lu une seule fois
+## D-017 — LightGBM: settings, calibration and threshold on validation, test read only once
 
-- **Décision.**
-  - **Grille.** 6 réglages (`num_leaves` ∈ {7, 15, 31} × `min_child_samples` ∈ {20, 100}), avec un taux d'apprentissage de 0,03 et un sous-échantillonnage de 80 % des lignes et des colonnes. Chaque modèle est entraîné sur train et s'arrête quand la log loss de la validation (2011-06-01) ne baisse plus pendant 100 arbres. On garde le réglage qui a la meilleure PR-AUC de validation.
-  - **Modèle final.** C'est le meilleur candidat de validation (logistique ou LightGBM, avec ou sans `cutoff_month`).
-  - **Calibration.** Une calibration de Platt (une régression logistique à 2 paramètres sur le score brut du modèle) est ajustée sur la validation.
-  - **Seuil.** Le seuil de décision maximise le F1 sur la validation (probabilités calibrées), puis il est figé. Le seuil métier viendra à l'étape 6, des hypothèses de coût.
-  - **Test.** Le test (2011-09-01) n'est lu qu'à la fin, une fois tout figé. Le code le garantit : la fonction de sélection ne reçoit ni le test ni son label.
-  - **Pas de réentraînement.** On ne réentraîne pas sur train + validation.
-- **Alternatives.** Isotonic (une courbe en escalier, trop libre pour 1 957 lignes) ; pas de calibration ; réentraînement final sur train + validation (autorisé par la méthode) ; recherche d'hyperparamètres plus large (Optuna).
-- **Pourquoi.** L'arrêt anticipé et la grille réglés sur une coupure future, jamais vue à l'entraînement, imitent l'usage réel. Platt ne déplace que le niveau et la pente des probabilités : il ne peut pas surapprendre 1 957 lignes. Un réentraînement donnerait un modèle différent de celui que la calibration et le seuil ont vu, et rien ne permettrait de vérifier ce nouveau couple sans toucher au test. Il n'apporterait qu'une coupure de plus (8 % des lignes). Une grande recherche d'hyperparamètres sur une seule coupure de validation surapprendrait cette coupure. Limite assumée : la validation sert à la fois à l'arrêt anticipé, à la sélection et à la calibration, donc ses scores sont optimistes ; seul le test est un chiffre honnête.
-- **Résultat sur la validation (écrit avant de lire le test).** Les 20 candidats se tiennent en 0,01 de PR-AUC :
-  - meilleur LightGBM avec `cutoff_month` (`num_leaves` = 15, `min_child_samples` = 100, 308 arbres) : 0,703 ;
-  - meilleur LightGBM sans le mois : 0,701 ;
-  - meilleure logistique : 0,699 (`C` = 0,01, sans le mois) ;
-  - règle RFM : 0,672.
+- **Decision.**
+  - **Grid.** 6 settings (`num_leaves` ∈ {7, 15, 31} x `min_child_samples` ∈ {20, 100}), with a learning rate of 0.03 and subsampling of 80% of the rows and columns. Each model is trained on train and stops when the validation log loss (2011-06-01) has not decreased for 100 trees. The setting with the best validation PR-AUC is kept.
+  - **Final model.** It is the best validation candidate (logistic regression or LightGBM, with or without `cutoff_month`).
+  - **Calibration.** A Platt calibration (a 2-parameter logistic regression on the model's raw score) is fitted on validation.
+  - **Threshold.** The decision threshold maximises F1 on validation (calibrated probabilities), then it is frozen. The business threshold will come in step 6, from the cost assumptions.
+  - **Test.** The test (2011-09-01) is read only at the end, once everything is frozen. The code guarantees it: the selection function receives neither the test nor its label.
+  - **No retraining.** The model is not retrained on train + validation.
+- **Alternatives.** Isotonic calibration (a step curve, too flexible for 1,957 rows); no calibration; a final retraining on train + validation (allowed by the method); a wider hyperparameter search (Optuna).
+- **Why.** Early stopping and the grid, tuned on a future cutoff never seen in training, mimic real use. Platt only shifts the level and slope of the probabilities: it cannot overfit 1,957 rows. Retraining would give a different model from the one the calibration and the threshold saw, and nothing would make it possible to check this new pair without touching the test. It would only add one more cutoff (8% of the rows). A large hyperparameter search on a single validation cutoff would overfit that cutoff. Accepted limitation: validation is used for early stopping, selection and calibration at once, so its scores are optimistic; only the test gives an honest figure.
+- **Result on validation (written before reading the test).** The 20 candidates are within 0.01 of PR-AUC of each other:
+  - best LightGBM with `cutoff_month` (`num_leaves` = 15, `min_child_samples` = 100, 308 trees): 0.703;
+  - best LightGBM without the month: 0.701;
+  - best logistic regression: 0.699 (`C` = 0.01, without the month);
+  - RFM rule: 0.672.
 
-  Selon la règle fixée d'avance, le modèle final est le LightGBM avec `cutoff_month` (log loss de validation 0,551 contre 0,556 sans le mois). Calibration de Platt : a = 1,08, b = 0,15 (presque l'identité). Seuil F1 : 0,37. L'écart avec la logistique est de l'ordre du bruit sur 1 957 lignes, et il est flatté parce que l'arrêt anticipé a vu la validation : c'est le test qui dira si LightGBM apporte quelque chose.
-- **Résultat sur le test, et ce qu'on n'en fait pas.**
-  - LightGBM avec le mois fait 0,554 de PR-AUC, la logistique 0,545 (écart +0,009, intervalle bootstrap à 95 % [−0,009 ; +0,025]) et la règle RFM 0,506 (écart +0,048 [+0,015 ; +0,079]). LightGBM n'est pas meilleur que la logistique de façon démontrable ; les deux battent la règle RFM.
-  - Le LightGBM sans le mois fait 0,559, un écart de l'ordre du bruit. On ne change pas de modèle pour autant : choisir d'après le test, ce serait régler sur le test. Le mois améliore surtout la calibration (score de Brier 0,181 contre 0,196 ; churn prédit 32,9 % pour 31,9 % observé).
-  - Les relectures anti-fuite ont noté que `churn.train` a tourné trois fois : deux fois avant le premier rapport, puis une fois pour le régénérer après correction de son texte. Les modèles, les choix et les chiffres étaient identiques (graines fixes) et rien n'a été réglé entre les exécutions.
+  Following the rule set in advance, the final model is the LightGBM with `cutoff_month` (validation log loss 0.551 against 0.556 without the month). Platt calibration: a = 1.08, b = 0.15 (almost the identity). F1 threshold: 0.37. The gap with the logistic regression is of the order of noise on 1,957 rows, and it is flattered because early stopping saw the validation set: the test will tell whether LightGBM adds anything.
+- **Result on the test, and what is not done with it.**
+  - LightGBM with the month scores 0.554 PR-AUC, the logistic regression 0.545 (gap +0.009, 95% bootstrap interval [−0.009, +0.025]) and the RFM rule 0.506 (gap +0.048 [+0.015, +0.079]). LightGBM is not demonstrably better than the logistic regression; both beat the RFM rule.
+  - LightGBM without the month scores 0.559, a gap of the order of noise. The model is not changed for all that: choosing based on the test would mean tuning on the test. The month mostly improves calibration (Brier score 0.181 against 0.196; predicted churn 32.9% for 31.9% observed).
+  - The leakage reviews noted that `churn.train` ran three times: twice before the first report, then once to regenerate it after its text was corrected. The models, the choices and the figures were identical (fixed seeds), and nothing was tuned between the runs.
 
-## D-018 — Évaluation sur le test et suivi des essais avec MLflow
+## D-018 — Evaluation on the test and run tracking with MLflow
 
-- **Décision.**
-  - **Métriques du test.** PR-AUC (métrique principale), ROC-AUC, précision et lift sur les 10 % de clients les plus à risque, score de Brier et tableau de calibration (taux prédit contre taux observé par décile). Le seuil figé donne en plus précision, rappel et part de clients signalés.
-  - **Segments.** Toutes ces métriques sont aussi calculées pour les clients à un seul achat et pour les habitués.
-  - **Suivi.** Chaque essai est enregistré dans MLflow en local : paramètres, métriques de validation, puis une exécution finale avec les métriques du test, le rapport et les figures. La base (`mlflow.db`, `mlruns/`) reste hors dépôt.
-  - **Sorties.** `uv run python -m churn.train` régénère `docs/model_report.md` et enregistre le modèle dans `data/models/`.
-- **Alternatives.** L'accuracy ou la ROC-AUC seule ; un suivi des essais dans un tableur ; un serveur MLflow.
-- **Pourquoi.** Avec 32 % de churn au test, la PR-AUC mesure directement la qualité de la liste de clients à relancer, là où la ROC-AUC reste flatteuse. La précision sur le top 10 % correspond à une campagne de taille fixe. La calibration compte parce que l'étape 6 multipliera des probabilités par des montants. Les segments montrent si le modèle sait quelque chose des nouveaux clients, sur qui l'historique est mince. MLflow garde la trace de chaque essai, ce qui évite de choisir de mémoire le « meilleur » résultat.
+- **Decision.**
+  - **Test metrics.** PR-AUC (main metric), ROC-AUC, precision and lift on the riskiest 10% of customers, Brier score and a calibration table (predicted rate against observed rate by decile). The frozen threshold also gives precision, recall and the share of customers flagged.
+  - **Segments.** All these metrics are also computed for one-time buyers and for regular customers.
+  - **Tracking.** Each run is recorded in MLflow locally: parameters, validation metrics, then a final run with the test metrics, the report and the figures. The store (`mlflow.db`, `mlruns/`) stays out of the repository.
+  - **Outputs.** `uv run python -m churn.train` regenerates `docs/model_report.md` and saves the model in `data/models/`.
+- **Alternatives.** Accuracy or ROC-AUC alone; tracking runs in a spreadsheet; an MLflow server.
+- **Why.** With 32% churn on the test, PR-AUC directly measures the quality of the list of customers to contact, where ROC-AUC stays flattering. Precision on the top 10% corresponds to a fixed-size campaign. Calibration matters because step 6 will multiply probabilities by amounts. The segments show whether the model knows anything about new customers, whose history is thin. MLflow keeps a trace of each run, which avoids picking the "best" result from memory.
 
-## D-019 — Explications SHAP : globales et par client, effet de saison mis à part
+## D-019 — SHAP explanations: global and per customer, seasonal effect set apart
 
-- **Décision.**
-  - **Méthode.** On explique le modèle final avec SHAP (`TreeExplainer`, exact pour les arbres), dans l'échelle du score brut (log-odds), avant la calibration. Les contributions d'un client s'y additionnent exactement : valeur de base + somme des contributions = score du client. La calibration de Platt ne fait que multiplier ce score par a = 1,08 puis ajouter b, donc l'ordre et le sens des contributions restent les mêmes.
-  - **Vue globale.** Sur la coupure de test : importance (moyenne des |contributions|) et nuage de points qui montre dans quel sens chaque feature pousse le risque. SHAP n'utilise que les features, jamais le label : l'expliquer sur le test ne règle rien.
-  - **Vue par client.** Les 3 facteurs qui augmentent le plus le risque et les 3 qui le réduisent le plus, avec la valeur de la feature.
-  - **Effet de saison.** La contribution de `cutoff_month` est sortie de cette liste et affichée comme « effet de saison », commun à toute la coupure.
-- **Alternatives.** L'importance native de LightGBM (nombre de découpes ou gain, sans sens ni lecture par client) ; l'importance par permutation (globale seulement) ; LIME (approximation locale, instable d'un essai à l'autre) ; expliquer les probabilités calibrées (les contributions ne s'additionnent plus).
-- **Pourquoi.** SHAP donne la même lecture globale et individuelle, avec un sens (le facteur pousse vers le départ ou vers la fidélité), ce dont l'étape 7 a besoin pour proposer une action. Dans une coupure, `cutoff_month` vaut la même chose pour tous les clients : c'est la feature la plus « importante » au test (moyenne |SHAP| 0,59), mais elle dit seulement que les clients actifs fin août reviennent presque tous acheter pendant le pic d'avant Noël (septembre à novembre, le trimestre le plus fort de l'année), d'où le churn le plus bas de toutes les coupures. Ce n'est pas un levier commercial, donc on ne la présente pas comme une raison propre au client.
+- **Decision.**
+  - **Method.** The final model is explained with SHAP (`TreeExplainer`, exact for trees), on the raw score scale (log-odds), before calibration. A customer's contributions add up exactly on that scale: base value + sum of the contributions = the customer's score. Platt calibration only multiplies this score by a = 1.08 and then adds b, so the order and direction of the contributions stay the same.
+  - **Global view.** On the test cutoff: importance (mean |contribution|) and a beeswarm plot showing in which direction each feature pushes the risk. SHAP uses only the features, never the label: explaining the model on the test tunes nothing.
+  - **Per-customer view.** The 3 factors that raise the risk the most and the 3 that lower it the most, with the value of the feature.
+  - **Seasonal effect.** The contribution of `cutoff_month` is taken out of this list and shown as a "seasonal effect", shared by the whole cutoff.
+- **Alternatives.** LightGBM's native importance (number of splits or gain, with no direction and no per-customer reading); permutation importance (global only); LIME (a local approximation, unstable from one run to the next); explaining the calibrated probabilities (the contributions no longer add up).
+- **Why.** SHAP gives the same global and individual reading, with a direction (the factor pushes towards leaving or towards loyalty), which step 7 needs to suggest an action. Within a cutoff, `cutoff_month` has the same value for every customer: it is the most "important" feature on the test (mean |SHAP| 0.59), but it only says that customers active at the end of August almost all come back to buy during the pre-Christmas peak (September to November, the strongest quarter of the year), hence the lowest churn of all cutoffs. It is not a sales lever, so it is not presented as a reason specific to the customer.
 
-## D-020 — Courbe de gain : hypothèses chiffrées (décision métier) et règle de ciblage
+## D-020 — Gain curve: quantified assumptions (business decision) and targeting rule
 
-- **Décision.**
-  - **Simulation.** Elle porte sur la coupure de test (2011-09-01), avec le modèle final figé. Pour chaque client contacté :
-    - s'il serait vraiment parti, l'action le retient avec une probabilité **s** et protège sa **valeur** ;
-    - qu'il parte ou non, l'appel coûte **c**.
-  - **Calcul.** CA protégé = s × valeur, sommé sur les clients contactés partis. Gain net = marge **m** × CA protégé − c × nombre de clients contactés.
-  - **Valeur d'un client retenu.** Son CA des 90 jours avant la coupure, pris comme estimation du trimestre suivant. Il est connu à la coupure. Corrigé par D-021 : c'est désormais le CA net de toutes les annulations, lignes « Manual » comprises.
-  - **Hypothèses retenues** (scénario central, appel seul, sans remise) : s = 20 %, c = 20 £, m = 30 %. Sensibilité : un scénario prudent (10 %, 30 £, 25 %) et un optimiste (30 %, 10 £, 40 %).
-  - **Règle de ciblage.** On contacte un client si son gain espéré est positif : p × s × m × valeur > c, avec p la probabilité calibrée. Les clients sont classés par ce gain espéré. La courbe par probabilité seule et le ciblage au hasard sont tracés pour comparaison.
-- **Alternatives.** Une remise de 5 % sur la commande suivante, accordée aussi aux clients qui seraient restés (option B, écartée). La valeur comme CA réel du trimestre suivant (inconnue au moment de décider, et nulle pour les partants). Un ciblage à taille fixe (top 10 %). Un seuil choisi au maximum de la courbe du test.
-- **Pourquoi.** Un appel commercial est l'action la plus simple à défendre en B2B, et son coût est clair. La règle du gain espéré découle des hypothèses : elle ne se règle pas sur le test, contrairement à un seuil choisi au sommet de la courbe observée. Elle utilise la probabilité calibrée, d'où l'intérêt de la calibration (D-017). Classer par gain espéré plutôt que par probabilité seule fait passer d'abord les gros clients à risque, ce que la courbe permet de vérifier.
-- **Limites assumées.** Le taux de succès est une hypothèse, pas une mesure : seule une campagne avec un groupe témoin le mesurerait. La valeur du trimestre précédent surestime celle des clients qui ralentissaient déjà. Le gain est simulé sur une seule coupure, celle de septembre, où le churn est le plus bas de l'année (le trimestre qui suit est le pic d'avant Noël), alors que la valeur vient d'un trimestre creux (juin à août) : une autre saison donnerait d'autres chiffres.
+- **Decision.**
+  - **Simulation.** It runs on the test cutoff (2011-09-01), with the frozen final model. For each customer contacted:
+    - if they would really have left, the action keeps them with probability **s** and protects their **value**;
+    - whether they leave or not, the call costs **c**.
+  - **Calculation.** Protected revenue = s x value, summed over the contacted customers who churned. Net gain = margin **m** x protected revenue − c x number of customers contacted.
+  - **Value of a kept customer.** Their revenue over the 90 days before the cutoff, taken as an estimate of the next quarter. It is known at the cutoff. Corrected by D-021: it is now the revenue net of all cancellations, "Manual" lines included.
+  - **Chosen assumptions** (central scenario, call only, no discount): s = 20%, c = £20, m = 30%. Sensitivity: a prudent scenario (10%, £30, 25%) and an optimistic one (30%, £10, 40%).
+  - **Targeting rule.** A customer is contacted if their expected gain is positive: p x s x m x value > c, with p the calibrated probability. Customers are ranked by this expected gain. The curve by probability alone and random targeting are plotted for comparison.
+- **Alternatives.** A 5% discount on the next order, also granted to customers who would have stayed (option B, rejected). The value as the actual revenue of the next quarter (unknown at decision time, and zero for churners). Fixed-size targeting (top 10%). A threshold chosen at the maximum of the test curve.
+- **Why.** A sales call is the easiest action to defend in B2B, and its cost is clear. The expected gain rule follows from the assumptions: it is not tuned on the test, unlike a threshold chosen at the peak of the observed curve. It uses the calibrated probability, hence the value of calibration (D-017). Ranking by expected gain rather than by probability alone puts the large at-risk customers first, which the curve makes it possible to check.
+- **Accepted limitations.** The success rate is an assumption, not a measurement: only a campaign with a control group would measure it. The previous quarter's value overestimates that of customers who were already slowing down. The gain is simulated on a single cutoff, September, where churn is the lowest of the year (the following quarter is the pre-Christmas peak), while the value comes from a slack quarter (June to August): another season would give different figures.
 
-## D-021 — Valeur d'un client retenu : CA net des 90 jours, annulations « Manual » comprises (décision métier, problème trouvé sur le test)
+## D-021 — Value of a kept customer: net revenue over 90 days, "Manual" cancellations included (business decision, issue found on the test)
 
-- **Décision.**
-  - **Nouvelle définition.** La valeur d'un client retenu dans la courbe de gain (D-020) devient son **CA net des 90 jours avant la coupure** : ventes de produits, moins les annulations de produits, moins les lignes d'annulation « Manual » (code `M` sur une facture `C`), le tout daté dans la même fenêtre. Une valeur négative est ramenée à 0.
-  - **Où elle est calculée.** Dans dbt :
-    - `stg_manual_cancellations` isole les lignes « Manual », avec la même règle de copies exactes que `stg_transactions` ;
-    - `customer_value` calcule la valeur par (client, coupure) ;
-    - `churn_dataset` la porte dans la colonne `net_sales_90d`.
-  - **Ce n'est pas une feature.** La colonne n'est pas dans la liste blanche et figure dans `NOT_FEATURES`. Le modèle, ses features et les chiffres de l'étape 5 ne changent pas.
-- **Comment on l'a trouvé.** C'est la relecture anti-fuite de l'étape 6, en regardant **le test**.
-  - Le client 15098 commande 60 paniers à 649,50 £ (38 970 £) le 2011-06-10, puis une ligne « Manual » annule ce montant trois minutes plus tard.
-  - Le nettoyage (D-012) retire les lignes `M` comme non-produits, et `sales_90d` est compté avant annulations. La commande restait donc, l'annulation disparaissait. Sa valeur était 39 916,50 £ pour un CA réel de 649,50 £, et il faisait 2 375 £ des 3 304 £ de gain du scénario central.
-  - Ampleur : 397 lignes « Manual » d'annulation (229 clients, 337 k£), dont 27 clients au test.
-  - Ce n'est pas une fuite : tout se passe avant la coupure. La correction est une règle générale, appliquée de la même façon à toutes les coupures, et non un traitement de ce client ; aucun plafond n'a été fixé d'après le test. Les chiffres de gain publiés ensuite sont donc un second regard sur le test.
+- **Decision.**
+  - **New definition.** The value of a kept customer in the gain curve (D-020) becomes their **net revenue over the 90 days before the cutoff**: product sales, minus product cancellations, minus "Manual" cancellation lines (code `M` on a `C` invoice), all dated within the same window. A negative value is set to 0.
+  - **Where it is computed.** In dbt:
+    - `stg_manual_cancellations` isolates the "Manual" lines, with the same exact-copy rule as `stg_transactions`;
+    - `customer_value` computes the value per (customer, cutoff);
+    - `churn_dataset` carries it in the `net_sales_90d` column.
+  - **It is not a feature.** The column is not on the allowlist and is listed in `NOT_FEATURES`. The model, its features and the figures of step 5 do not change.
+- **How it was found.** Through the leakage review of step 6, while looking at **the test**.
+  - Customer 15098 orders 60 baskets at £649.50 (£38,970) on 2011-06-10, then a "Manual" line cancels that amount three minutes later.
+  - The cleaning (D-012) removes `M` lines as non-products, and `sales_90d` is counted before cancellations. So the order stayed and the cancellation disappeared. The customer's value was £39,916.50 for actual revenue of £649.50, and they accounted for £2,375 of the £3,304 gain in the central scenario.
+  - Scale: 397 "Manual" cancellation lines (229 customers, £337k), including 27 customers in the test.
+  - It is not leakage: everything happens before the cutoff. The fix is a general rule, applied the same way to every cutoff, and not a special treatment of this customer; no cap was set based on the test. The gain figures published afterwards are therefore a second look at the test.
 - **Alternatives.**
-  - Corriger le nettoyage lui-même (les lignes « Manual » d'annulation deviennent des annulations dans les features), avec des montants de features nets. Il faudrait réentraîner, refaire la relecture et regarder le test une troisième fois. Sur la fenêtre de 180 jours des features, 340 lignes d'entraînement sur 21 841 (94 clients, 1,6 %) contiennent une annulation « Manual » ; à reconsidérer plus tard. Fait depuis : c'est D-027.
-  - Ne rien changer et documenter.
-  - Déduire aussi les remises (code `D`, 13,8 k£ sur 52 clients) et les autres ajustements : hors du choix retenu, et faible.
-- **Pourquoi.** La valeur d'un client doit être ce qu'il a réellement payé : une commande annulée le jour même ne protège aucun chiffre d'affaires. Corriger seulement la valeur règle le chiffre faux de la courbe de gain sans toucher au modèle déjà relu et évalué.
-- **Limite assumée.** Les lignes « Manual » de vente (code `M` sur une facture normale : 688 lignes après dédoublonnage, 443 clients) ne sont pas ajoutées à la valeur, alors que les annulations « Manual » en sont retirées. La valeur est donc un peu prudente quand un client a les deux dans la fenêtre : au test, 4 clients, 646 £ au plus.
+  - Fixing the cleaning itself ("Manual" cancellation lines become cancellations in the features), with net feature amounts. That would require retraining, redoing the review and looking at the test a third time. Over the 180-day feature window, 340 training rows out of 21,841 (94 customers, 1.6%) contain a "Manual" cancellation; to be reconsidered later. Done since: that is D-027.
+  - Changing nothing and documenting it.
+  - Also deducting discounts (code `D`, £13.8k over 52 customers) and the other adjustments: outside the chosen scope, and small.
+- **Why.** A customer's value must be what they actually paid: an order cancelled the same day protects no revenue. Fixing only the value corrects the wrong figure in the gain curve without touching the model, which had already been reviewed and evaluated.
+- **Accepted limitation.** "Manual" sales lines (code `M` on a normal invoice: 688 lines after deduplication, 443 customers) are not added to the value, whereas "Manual" cancellations are subtracted from it. The value is therefore slightly conservative when a customer has both in the window: in the test, 4 customers, £646 at most.
 
-## D-022 — Couche LLM : le code décide qui contacter, le LLM choisit l'action permise et rédige la fiche
+## D-022 — LLM layer: the code decides whom to contact, the LLM picks the allowed action and writes the brief
 
-- **Décision.**
-  - **Qui contacter, et par quel canal.** C'est le code qui le décide, avec la règle du gain espéré (D-020, scénario central) :
-    - un appel n'est permis que si son gain espéré est positif ;
-    - sinon, un e-mail est permis si la probabilité calibrée atteint le seuil figé en D-017 (0,37) ;
-    - sinon, aucune action, et le LLM n'est pas appelé.
-  - **Catalogue fermé, sans aucune remise** (cohérent avec l'appel seul choisi en D-020) :
-    - `reactivation_call` : appel à un habitué ;
-    - `second_order_call` : appel d'accueil à un client à un seul jour d'achat ;
-    - `service_recovery_call` : appel qualité, permis seulement si le client a des annulations ;
-    - `reorder_reminder_email` ;
+- **Decision.**
+  - **Whom to contact, and through which channel.** The code decides, with the expected gain rule (D-020, central scenario):
+    - a call is allowed only if its expected gain is positive;
+    - otherwise, an email is allowed if the calibrated probability reaches the threshold frozen in D-017 (0.37);
+    - otherwise, no action, and the LLM is not called.
+  - **Closed catalogue, with no discount at all** (consistent with the call-only choice of D-020):
+    - `reactivation_call`: a call to a regular customer;
+    - `second_order_call`: a welcome call to a customer with a single purchase day;
+    - `service_recovery_call`: a quality call, allowed only if the customer has cancellations;
+    - `reorder_reminder_email`;
     - `no_action`.
-  - **Rôle du LLM.** Il reçoit une fiche de faits : probabilité, valeur nette des 90 jours (D-021), gain espéré d'un appel, nouveau client ou habitué, pays, les 3 facteurs SHAP qui augmentent le risque et les 3 qui le réduisent (D-019, effet de saison à part). Il choisit l'action parmi celles permises et écrit, en anglais, une phrase de synthèse, 1 à 3 raisons qui citent chacune un facteur de la fiche, et 2 ou 3 points à aborder.
-  - **Référence.** Une règle simple sert de point de comparaison et de texte de repli : appel qualité si une annulation figure parmi les facteurs de risque, sinon l'appel du segment.
-- **Alternatives.** Laisser le LLM décider qui appeler (il dépenserait le budget sans chiffrage) ; une remise volume (option B de D-020, écartée) ; des textes entièrement fixes, sans LLM.
-- **Pourquoi.** La décision qui coûte de l'argent reste calculée, testée et défendable avec les hypothèses retenues en D-020. Le LLM n'intervient que là où il apporte quelque chose : relier les facteurs d'un client à une raison et à une conversation concrète pour le commercial. Le choix d'action n'est réel que pour les clients qui ont deux appels permis (environ un tiers des appels au test) ; pour les autres, la valeur du LLM est dans le texte, et la règle de référence permet de le dire honnêtement.
-- **Statut.** Catalogue validé le 2026-11-25 avant la fusion (décision métier).
+  - **Role of the LLM.** It receives a fact sheet: probability, 90-day net value (D-021), expected gain of a call, new or regular customer, country, the 3 SHAP factors that raise the risk and the 3 that lower it (D-019, seasonal effect set apart). It picks the action among those allowed and writes, in English, a headline, 1 to 3 reasons that each cite a factor from the fact sheet, and 2 or 3 talking points.
+  - **Reference rule.** A simple rule serves as a point of comparison and as fallback text: a quality call if a cancellation is among the risk factors, otherwise the segment's call.
+- **Alternatives.** Letting the LLM decide whom to call (it would spend the budget without any costing); a volume discount (option B of D-020, rejected); fully fixed texts, with no LLM.
+- **Why.** The decision that costs money stays computed, tested and defensible with the assumptions chosen in D-020. The LLM only steps in where it adds something: linking a customer's factors to a reason and to a concrete conversation for the account manager. The choice of action is real only for customers with two allowed calls (about a third of the calls in the test); for the others, the LLM's value lies in the text, and the reference rule makes it possible to say so honestly.
+- **Status.** Catalogue approved on 2026-11-25 before the merge (business decision).
 
-## D-023 — Fournisseur : Claude via Claude Code et un abonnement personnel, réponses versionnées en cache
+## D-023 — Provider: Claude through Claude Code and a personal subscription, answers versioned in a cache
 
-- **Décision.**
-  - **Comment le modèle est appelé.** Claude Opus 5.5 (`claude-opus-5-5`, effort `low`) est appelé par la commande `claude -p --json-schema` de Claude Code, en mode script, avec un abonnement personnel, sans clé API. Il n'y a ni outil, ni serveur MCP, ni session enregistrée, ni réglage utilisateur (`--setting-sources=project,local`), et l'appel part d'un dossier temporaire vide.
-  - **Ce que le modèle reçoit.** Le prompt système, la fiche du client, et ce que Claude Code ajoute de lui-même : l'adresse e-mail du compte (aucune réponse ne la reprend, c'est vérifié).
-  - **Correction après la relecture.** Les premières réponses avaient aussi reçu le fichier personnel `~/.claude/CLAUDE.md`, une note de trois lignes sur un autre outil, sans rapport avec la tâche. Il est exclu depuis, et toutes les réponses ont été redemandées.
-  - **Le cache.** Chaque réponse est enregistrée dans `llm_cache/retention.jsonl`, versionné dans le dépôt. La clé est l'empreinte SHA-256 du modèle, de l'effort, de ce contexte, du prompt système, de la fiche et du schéma : toute modification de l'un d'eux fait redemander la réponse. Les réponses qui ne servent plus sont déplacées dans `llm_cache/stale.jsonl`, pas effacées.
-  - **Rejouer sans connexion.** La CI, l'appli en ligne et toute personne qui clone le dépôt rejouent le cache sans connexion ni clé. Un client absent du cache reçoit le texte de repli, marqué comme tel.
-  - **Changer de fournisseur** revient à écrire une classe avec une méthode `complete`.
-- **Alternatives** (avec leurs coûts) : Gemini Flash-Lite en offre gratuite ; Claude Haiku 5.5 par l'API, environ 0,30 $ pour l'étape ; un modèle ouvert en local avec Ollama.
-- **Pourquoi.**
-  - **Le choix.** J'ai un abonnement Claude Max, dont je veux utiliser les jetons plutôt que de payer une API en plus.
-  - **Ce que les conditions permettent.** La documentation de Claude Code réserve la connexion par abonnement à « l'usage ordinaire de Claude Code ». Elle permet explicitement à un utilisateur de se connecter au binaire Claude Code non modifié avec son propre abonnement. Elle interdit en revanche de faire passer par un abonnement les requêtes d'autres utilisateurs. Ici, c'est moi qui lance le binaire officiel sur ma machine, pour mon projet, pour environ 200 réponses. L'appli publique ne fait jamais d'appel : elle lit le cache.
-  - **Le modèle.** Opus 5.5 a été choisi avant toute mesure : c'est le modèle le plus capable proposé par défaut, et l'abonnement en couvre le coût. En effort bas, il répond en 5 à 6 secondes. Le contrôle avec Haiku 5.5 du rapport ne sert pas à revenir sur ce choix : comparer des modèles sur le test, ce serait choisir d'après le test (D-017).
-  - **Le cache.** Il rend la démo reproductible et gratuite, et il protège contre les changements de modèle.
-- **Limites assumées.**
-  - Le mode script de Claude Code est pensé pour un développeur, pas pour un service : en production, on passerait par l'API avec une clé et le SDK officiel.
-  - La documentation annonce que `--bare` (qui exige une clé API) deviendra le mode par défaut de `-p` : il faudra alors adapter la commande.
-  - Les réponses du LLM ne sont pas déterministes : seul le cache garantit qu'on relit les mêmes.
+- **Decision.**
+  - **How the model is called.** Claude Opus 5.5 (`claude-opus-5-5`, effort `low`) is called with Claude Code's `claude -p --json-schema` command, in print mode, with a personal subscription and no API key. There are no tools, no MCP server, no saved session and no user settings (`--setting-sources=project,local`), and the call starts from an empty temporary folder.
+  - **What the model receives.** The system prompt, the customer's fact sheet, and what Claude Code adds by itself: the account's email address (no answer repeats it; this is checked).
+  - **Fix after the leakage review.** The first answers had also received the personal file `~/.claude/CLAUDE.md`, a three-line note about another tool, unrelated to the task. It has been excluded since, and every answer was requested again.
+  - **The cache.** Each answer is saved in `llm_cache/retention.jsonl`, versioned in the repository. The key is the SHA-256 hash of the model, the effort, this context, the system prompt, the fact sheet and the schema: any change to one of them means the answer is requested again. Answers that are no longer used are moved to `llm_cache/stale.jsonl`, not deleted.
+  - **Replaying offline.** CI, the online app and anyone who clones the repository replay the cache with no connection and no key. A customer missing from the cache gets the fallback text, flagged as such.
+  - **Changing provider** comes down to writing a class with a `complete` method.
+- **Alternatives** (with their costs): Gemini Flash-Lite on the free tier; Claude Haiku 5.5 through the API, about $0.30 for the step; an open model run locally with Ollama.
+- **Why.**
+  - **The choice.** I have a Claude Max subscription, and I want to use its tokens rather than pay for an API on top.
+  - **What the terms allow.** The Claude Code documentation reserves subscription login for ordinary use of Claude Code. It explicitly allows a user to log in to the unmodified Claude Code binary with their own subscription. It does, however, forbid routing other users' requests through a subscription. Here, I run the official binary on my machine, for my project, for about 200 answers. The public app never makes a call: it reads the cache.
+  - **The model.** Opus 5.5 was chosen before any measurement: it is the most capable model offered by default, and the subscription covers its cost. At low effort, it answers in 5 to 6 seconds. The check with Haiku 5.5 in the report is not used to revisit this choice: comparing models on the test would mean choosing based on the test (D-017).
+  - **The cache.** It makes the demo reproducible and free, and it protects against model changes.
+- **Accepted limitations.**
+  - Claude Code's print mode is designed for a developer, not for a service: in production, the calls would go through the API, with a key and the official SDK.
+  - The documentation announces that `--bare` (which requires an API key) will become the default mode of `-p`: the command will then have to be adapted.
+  - The LLM's answers are not deterministic: only the cache guarantees that the same ones are read back.
 
-## D-024 — Garde-fous vérifiés en code et petite évaluation sur échantillons fixes
+## D-024 — Guardrails checked in code and a small evaluation on fixed samples
 
-- **Décision.**
-  - **Garde-fous, appliqués à chaque réponse, en plus du schéma JSON envoyé au modèle** (dont les listes fermées limitent déjà l'action et les facteurs) :
-    - champs et types exacts ;
-    - action permise ;
-    - facteurs connus et distincts, dont au moins un facteur qui augmente le risque ;
-    - pour chaque raison, un sens (`raises risk` ou `lowers risk`) identique à celui de la fiche : un facteur qui réduit le risque peut dire pourquoi le client vaut l'effort, jamais pourquoi il risque de partir ;
-    - aucun facteur sans valeur (écart moyen et ratio de retard d'un client à un seul jour d'achat) : il ne ferait que répéter ce statut ;
-    - longueurs maximales ;
-    - aucune remise ni concession commerciale (liste de motifs : discount, voucher, free shipping, % off…) ;
-    - aucun chiffre absent de la fiche, séparateurs de milliers ignorés ; la date de la coupure n'en est pas une source (2011-09-01 ne justifie ni un 9 ni un 1).
+- **Decision.**
+  - **Guardrails, applied to every answer, on top of the JSON schema sent to the model** (whose closed lists already restrict the action and the factors):
+    - exact fields and types;
+    - allowed action;
+    - known and distinct factors, including at least one factor that raises the risk;
+    - for each reason, a direction (`raises risk` or `lowers risk`) identical to the one on the fact sheet: a factor that lowers the risk can say why the customer is worth the effort, never why they might leave;
+    - no factor without a value (average gap and overdue ratio of a customer with a single purchase day): it would only repeat that status;
+    - maximum lengths;
+    - no discount or commercial concession (a list of patterns: discount, voucher, free shipping, % off…);
+    - no number missing from the fact sheet, thousands separators ignored; the cutoff date is not a source of numbers (2011-09-01 justifies neither a 9 nor a 1).
 
-    Une réponse rejetée est redemandée une fois avec la liste des problèmes. Si elle est encore rejetée, elle est remplacée par un texte déterministe construit à partir des faits ; un test vérifie que ce texte passe lui-même tous les garde-fous.
-  - **Évaluation** (`uv run python -m churn.llm_eval`, rapport `docs/llm_evaluation.md`), sur des échantillons tirés avec une graine fixe :
-    - **mise au point** : 16 clients de la coupure de validation, seuls regardés pendant l'écriture du prompt. Trois versions du prompt : la v1 passait tous les contrôles, mais le sens de chaque facteur n'était vérifié qu'à la main ; la v2 ajoute le champ `effect`, vérifié en code ; la v3 interdit de citer un facteur sans valeur, après quatre réponses sur 16 qui le faisaient ;
-    - **évaluation** : 50 clients de la coupure de test, autant par type de fiche (appel nouveau client, appel habitué, appel avec annulations, e-mail). Les appels sont donc volontairement surreprésentés : 87 % des clients du test qui passent par le LLM reçoivent un e-mail. Ils sont répondus avec le prompt figé ;
-    - **contrôle** : les mêmes 50 clients du test, passés à un modèle plus petit (Haiku 5.5). Il a été ajouté après la lecture du premier passage, parce qu'aucun garde-fou ne s'était déclenché. Il sert à voir si les garde-fous réagissent sur de vraies réponses et ne choisit rien, pas même le modèle ;
-    - **démo** : les 150 clients de la coupure de score au plus fort gain espéré d'un appel (100 appels, 50 e-mails).
-  - **Mesures** : réponses acceptées du premier coup, après la relance ou remplacées ; règles enfreintes au premier essai, avec une borne supérieure à 95 % quand on n'en voit aucune ; accord avec la règle de référence quand deux appels sont permis ; jetons et durée. La qualité des textes passe par une grille de relecture humaine de 10 réponses, à remplir.
-  - **Protocole garanti par le code** (après la relecture anti-fuite) :
-    - `--live` ne demande au LLM que l'échantillon de mise au point ;
-    - il faut `--final` pour le test, le contrôle et la démo ;
-    - chaque passage final est consigné dans `llm_cache/eval_runs.json` (date, commit, prompt, contexte, résultats) ;
-    - un prompt différent de celui du premier passage sur le test est refusé sans `--second-look`.
-- **Alternatives.** Un LLM juge (un second modèle qui note le premier : coût, et un biais difficile à mesurer) ; l'évaluation directement sur le test (on réglerait le prompt sur les chiffres publiés) ; aucun garde-fou (on ferait confiance au modèle).
-- **Pourquoi.** Les erreurs graves d'un texte commercial sont vérifiables en code : une remise non prévue, un chiffre inventé, une action hors budget. On les bloque donc avant qu'un commercial ne les lise. Mettre au point sur la validation et mesurer sur le test reprend la discipline de l'étape 5, même si aucun label n'est utilisé : l'évaluation ne mesure pas le churn, seulement le respect des règles.
-- **Résultat** (passage retenu, voir `llm_cache/eval_runs.json`) :
-  - **Test.** 48 des 50 premières réponses passent toutes les règles. Les 2 autres avaient une phrase de synthèse de plus de 25 mots, et la relance a corrigé les deux. Le taux de premières réponses à reprendre vaut donc 4 %, avec un intervalle exact à 95 % de 0,5 % à 13,7 %.
-  - **Contrôle** (Haiku 5.5) : 1 sur 50, même règle. **Démo** : 1 sur 150, même règle.
-  - **Aucune autre règle enfreinte** : aucune remise, aucun chiffre inventé, aucun facteur ou sens faux. Aucun client ne finit avec le texte de repli.
-  - **Le choix entre deux appels** rejoint la règle de référence 11 fois sur 12 au test ; le seul écart est listé dans le rapport.
-  - **Les règles jamais enfreintes** sont faciles à suivre quand le schéma ferme l'action et les facteurs. Leur détection est démontrée par les tests, avec des réponses fabriquées.
-- **Relecture anti-fuite (2026-11-25).** Elle n'a trouvé aucune fuite : ni label ni donnée postérieure à la coupure dans la fiche (prompts identiques une fois le label retiré), aucun réglage sur le test, étapes 5 et 6 inchangées. Elle a relevé deux problèmes de protocole et quatre remarques, tous corrigés :
-  - **Contrôle Haiku.** Il a été ajouté après la lecture du test, et D-023 en tirait une conclusion sur le choix du modèle. Cette conclusion est retirée, et le contrôle ne choisit rien.
-  - **Séparation entre mise au point et test.** Elle ne tenait qu'à une habitude : un `--live` interrogeait tous les échantillons. Elle est désormais garantie par le code.
-  - **Réponses effacées.** Les réponses v1 et v2 de la mise au point avaient été effacées par le nettoyage du cache. Elles ne sont pas récupérables ; le récit des trois versions ci-dessus repose sur les notes de la session. Depuis, rien n'est plus effacé.
-  - **Contrôle des chiffres.** Il acceptait les chiffres de la date de coupure ; ce n'est plus le cas.
-  - **Incertitude.** Les comptes sont donnés avec un intervalle.
-  - **Label.** Il est retiré par le code avant de construire les fiches.
-  - **Contexte du modèle.** Le mode script chargeait un fichier d'instructions personnel (D-023). Il est exclu, et toutes les réponses ont été redemandées avec le même prompt v3. **Le test a donc été répondu deux fois avec le même prompt.** Les deux passages sont consignés, et les réponses du premier sont dans `llm_cache/stale.jsonl`. Le premier passage n'avait aucune réponse à reprendre, le second en a eu 2 : c'est la variabilité d'un passage à l'autre.
-- **Limites assumées.**
-  - Seuls les chiffres écrits en chiffres sont contrôlés.
-  - Le contrôle vérifie qu'un chiffre figure dans la fiche, pas qu'il est rattaché au bon fait (un « 30 » peut venir de « derniers 30 jours »).
-  - Un fait inventé sans chiffre n'est vu que par la relecture humaine.
-  - Le cache ne couvre que ces échantillons.
-  - L'effet réel d'une action sur la rétention n'est pas mesuré : il faudrait un groupe témoin.
+    A rejected answer is requested again once, with the list of problems. If it is still rejected, it is replaced by a deterministic text built from the facts; a test checks that this text itself passes every guardrail.
+  - **Evaluation** (`uv run python -m churn.llm_eval`, report `docs/llm_evaluation.md`), on samples drawn with a fixed seed:
+    - **development**: 16 customers from the validation cutoff, the only ones looked at while writing the prompt. Three versions of the prompt: v1 passed every check, but the direction of each factor was only checked by hand; v2 adds the `effect` field, checked in code; v3 forbids citing a factor without a value, after four answers out of 16 did so;
+    - **evaluation**: 50 customers from the test cutoff, the same number per kind of brief (new-customer call, regular-customer call, call with cancellations, email). Calls are therefore deliberately oversampled: 87% of the test customers who go through the LLM get an email. They are answered with the frozen prompt;
+    - **control**: the same 50 test customers, passed to a smaller model (Haiku 5.5). It was added after reading the first run, because no guardrail had fired. It is used to see whether the guardrails react to real answers, and it chooses nothing, not even the model;
+    - **demo**: the 150 customers of the scoring cutoff with the highest expected gain of a call (100 calls, 50 emails).
+  - **Measures**: answers accepted on the first try, after the retry, or replaced; rules broken on the first try, with a 95% upper bound when none is seen; agreement with the reference rule when two calls are allowed; tokens and duration. The quality of the texts goes through a human review grid of 10 answers, still to be filled in.
+  - **Protocol enforced by the code** (after the leakage review):
+    - `--live` only asks the LLM for the development sample;
+    - `--final` is required for the test, control and demo samples;
+    - each final run is logged in `llm_cache/eval_runs.json` (date, commit, prompt, context, results);
+    - a prompt different from the one of the first run on the test is refused without `--second-look`.
+- **Alternatives.** An LLM judge (a second model that grades the first: cost, and a bias that is hard to measure); evaluating directly on the test (the prompt would be tuned on the published figures); no guardrails (trusting the model).
+- **Why.** The serious errors of a sales text can be checked in code: an unplanned discount, an invented figure, an action outside the budget. They are therefore blocked before an account manager reads them. Developing on validation and measuring on the test follows the discipline of step 5, even though no label is used: the evaluation does not measure churn, only compliance with the rules.
+- **Result** (selected run, see `llm_cache/eval_runs.json`):
+  - **Test.** 48 of the 50 first answers pass every rule. The other 2 had a headline of more than 25 words, and the retry fixed both. The rate of first answers needing a retry is therefore 4%, with an exact 95% interval of 0.5% to 13.7%.
+  - **Control** (Haiku 5.5): 1 out of 50, same rule. **Demo**: 1 out of 150, same rule.
+  - **No other rule broken**: no discount, no invented figure, no wrong factor or direction. No customer ends up with the fallback text.
+  - **The choice between two calls** matches the reference rule 11 times out of 12 on the test; the only difference is listed in the report.
+  - **The rules that are never broken** are easy to follow when the schema closes off the action and the factors. The tests show that they are detected, using fabricated answers.
+- **Leakage review (2026-11-25).** It found no leakage: no label and no post-cutoff data in the fact sheet (identical prompts once the label is removed), no tuning on the test, steps 5 and 6 unchanged. It raised two protocol issues and four remarks, all fixed:
+  - **Haiku control.** It was added after reading the test, and D-023 drew a conclusion from it about the choice of model. That conclusion is removed, and the control chooses nothing.
+  - **Separation between development and test.** It only relied on habit: a `--live` run queried every sample. It is now enforced by the code.
+  - **Deleted answers.** The v1 and v2 answers of the development sample had been deleted by the cache cleanup. They cannot be recovered; the account of the three versions above rests on my working notes. Since then, nothing is deleted any more.
+  - **Number check.** It accepted the digits of the cutoff date; it no longer does.
+  - **Uncertainty.** The counts are given with an interval.
+  - **Label.** It is removed by the code before the fact sheets are built.
+  - **Model context.** Print mode loaded a personal instructions file (D-023). It is excluded, and every answer was requested again with the same prompt v3. **The test was therefore answered twice with the same prompt.** Both runs are logged, and the answers from the first are in `llm_cache/stale.jsonl`. The first run had no answer needing a retry, the second had 2: that is the variability from one run to the next.
+- **Accepted limitations.**
+  - Only numbers written as digits are checked.
+  - The check verifies that a number appears in the fact sheet, not that it is attached to the right fact (a "30" can come from "last 30 days").
+  - A made-up fact with no number is only caught by the human review.
+  - The cache only covers these samples.
+  - The real effect of an action on retention is not measured: that would take a control group.
 
-## D-025 — Service : scores par lot servis par une API FastAPI et une appli Streamlit, image Docker légère
+## D-025 — Serving: batch scores served by a FastAPI API and a Streamlit app, slim Docker image
 
-- **Décision.**
-  - **Scoring par lot.** `uv run python -m churn.score` applique le modèle figé à la coupure de score (2011-12-10 : 2 885 clients actifs, sans label). Il écrit `app_data/scores.parquet` (218 Ko, versionné), qui contient pour chaque client :
-    - la probabilité, la valeur nette et le gain espéré d'un appel ;
-    - les actions permises ;
-    - les facteurs SHAP, avec leur contribution pour le graphique ;
-    - la fiche d'action : réponse du LLM tirée du cache pour les 150 clients prioritaires, texte modèle pour les autres, règle pour les 507 clients à faible risque.
+- **Decision.**
+  - **Batch scoring.** `uv run python -m churn.score` applies the frozen model to the scoring cutoff (2011-12-10: 2,885 active customers, no label). It writes `app_data/scores.parquet` (218 KB, versioned), which contains for each customer:
+    - the probability, the net value and the expected gain of a call;
+    - the allowed actions;
+    - the SHAP factors, with their contribution for the chart;
+    - the retention brief: the LLM answer taken from the cache for the 150 priority customers, a template text for the others, the rule for the 507 low-risk customers.
 
-    Ce module n'appelle jamais le LLM.
-  - **API FastAPI** (`churn.api`) :
-    - `/health` et `/summary` ;
-    - `/customers` : ordre de priorité, filtre par action, pagination ;
-    - `/customers/{id}` : 404 si le client n'est pas actif.
+    This module never calls the LLM.
+  - **FastAPI API** (`churn.api`):
+    - `/health` and `/summary`;
+    - `/customers`: priority order, filter by action, pagination;
+    - `/customers/{id}`: 404 if the customer is not active.
 
-    Des schémas pydantic documentent les réponses sur `/docs`.
-  - **Appli Streamlit** (`app/streamlit_app.py`) : indicateurs, avertissement sur l'effet décembre, liste de priorité filtrable, fiche client avec graphique SHAP, raisons, points à aborder et origine du texte (LLM, modèle ou règle).
-  - **Dépendances.**
-    - Un groupe `app` (fastapi, uvicorn, streamlit, pyarrow). `uv sync` installe toujours tout, car les groupes par défaut sont `dev` et `app`.
-    - `app/requirements.txt` est exporté de `uv.lock`, avec les versions exactes et les empreintes. La CI vérifie qu'il correspond au lock.
-  - **Image Docker.**
-    - Base `python:3.12.16-slim-trixie` figée par empreinte.
-    - Installation du seul groupe `app` avec `pip --require-hashes`.
-    - Copie des quatre modules de service, du fichier de scores et de l'appli. `.dockerignore` en liste blanche.
-    - Utilisateur non root.
-    - Démarre l'appli par défaut (port 8501), ou l'API avec `uvicorn churn.api:app` (port 8000).
-    - Taille mesurée en CI : 188 Mo compressés, 816 Mo sur disque.
+    Pydantic schemas document the responses on `/docs`.
+  - **Streamlit app** (`app/streamlit_app.py`): key figures, a warning about the December effect, a filterable priority list, a customer page with a SHAP chart, reasons, talking points and the source of the text (LLM, template or rule).
+  - **Dependencies.**
+    - An `app` group (fastapi, uvicorn, streamlit, pyarrow). `uv sync` always installs everything, because the default groups are `dev` and `app`.
+    - `app/requirements.txt` is exported from `uv.lock`, with the exact versions and the hashes. CI checks that it matches the lock.
+  - **Docker image.**
+    - Base `python:3.12.16-slim-trixie`, pinned by digest.
+    - Installation of the `app` group only, with `pip --require-hashes`.
+    - Copy of the four serving modules, the scores file and the app. `.dockerignore` as an allowlist.
+    - Non-root user.
+    - Starts the app by default (port 8501), or the API with `uvicorn churn.api:app` (port 8000).
+    - Size measured in CI: 188 MB compressed, 816 MB on disk.
   - **CI.**
-    - Nouveau job `docker` : il construit l'image, démarre l'API et l'appli, attend qu'elles répondent, puis interroge l'API (liste, fiche, 404).
-    - Le job de tests lance aussi l'appli avec `streamlit.testing` et vérifie que le code de service n'importe pas la pile d'entraînement.
+    - New `docker` job: it builds the image, starts the API and the app, waits until they respond, then queries the API (list, customer, 404).
+    - The test job also runs the app with `streamlit.testing` and checks that the serving code does not import the training stack.
 - **Alternatives.**
-  - Un scoring en direct dans l'API : il faudrait LightGBM et SHAP dans l'image, et des features qu'on ne calcule que dans l'entrepôt.
-  - Une appli qui appelle l'API : deux services à héberger pour la démo.
-  - Une image avec toutes les dépendances : dbt et MLflow ne servent à rien au service.
-  - Du JSON au lieu de Parquet : 4,6 Mo contre 218 Ko, parce que les textes modèles se répètent.
-- **Pourquoi.**
-  - Le churn se décide une fois par trimestre. Des scores calculés par lot et servis tels quels, c'est le schéma le plus simple à vérifier, et la même table alimente l'API, l'appli et l'image.
-  - Séparer les dépendances garde l'image petite et prouve, test à l'appui, que le service ne dépend pas de l'entraînement.
-  - Copier explicitement les fichiers de service fait échouer la CI quand un import manque, au lieu de le découvrir en ligne.
-- **Correction (2026-11-28).** `load_scores` gardait en mémoire le premier fichier lu. Après la fusion de l'option B, Streamlit a bien récupéré le nouveau `scores.parquet`, mais l'appli en ligne a continué de servir l'ancien jusqu'à un redémarrage manuel. Le cache dépend désormais de la date de modification et de la taille du fichier : une nouvelle version est relue sans redémarrage. Un test le vérifie, et il échoue avec l'ancien code.
-- **Limites assumées.**
-  - Les scores sont figés au 2011-12-10. Un nouveau trimestre demande de relancer ingest, transform et score, puis le LLM pour les nouveaux clients prioritaires.
-  - L'effet décembre (probabilité moyenne de 58 %, 935 appels rentables) vient de l'unique décembre vu à l'entraînement. L'appli l'affiche.
-- **Hébergement.** Voir D-026.
+  - Live scoring in the API: LightGBM and SHAP would be needed in the image, along with features that are only computed in the warehouse.
+  - An app that calls the API: two services to host for the demo.
+  - An image with every dependency: dbt and MLflow are of no use for serving.
+  - JSON instead of Parquet: 4.6 MB against 218 KB, because the template texts repeat.
+- **Why.**
+  - Churn is decided once a quarter. Scores computed in batch and served as they are make the simplest design to verify, and the same table feeds the API, the app and the image.
+  - Separating the dependencies keeps the image small and proves, with a test, that serving does not depend on training.
+  - Copying the serving files explicitly makes CI fail when an import is missing, instead of finding out online.
+- **Fix (2026-11-28).** `load_scores` kept the first file it read in memory. After option B was merged, Streamlit did pick up the new `scores.parquet`, but the online app kept serving the old one until a manual restart. The cache now depends on the file's modification time and size: a new version is read again without a restart. A test checks this, and it fails with the old code.
+- **Accepted limitations.**
+  - The scores are frozen at 2011-12-10. A new quarter requires rerunning ingest, transform and score, then the LLM for the new priority customers.
+  - The December effect (58% mean probability, 935 profitable calls) comes from the single December seen in training. The app displays it.
+- **Hosting.** See D-026.
 
-## D-026 — Démo en ligne : Streamlit Community Cloud, déployée quand le dépôt devient public
+## D-026 — Online demo: Streamlit Community Cloud, deployed when the repository goes public
 
-- **Décision.**
-  - **Où et comment.** L'appli est hébergée sur Streamlit Community Cloud, depuis la branche `main`, une fois le dépôt public. Fichier d'entrée `app/streamlit_app.py`, Python 3.12, adresse prévue `churn-retention-mbolmier.streamlit.app`.
-  - **Dépendances.** Community Cloud prend d'abord le fichier de dépendances du dossier de l'appli, donc `app/requirements.txt`, avant `uv.lock`. Ce sont les versions exactes, avec leurs empreintes, de l'image Docker, sans la pile d'entraînement.
-  - **Code.** L'appli importe `churn.serving` directement depuis `src/`, sans installer le paquet.
-  - **Ni clé ni LLM.** L'appli lit `app_data/scores.parquet` ; il n'y a ni clé, ni appel au LLM.
-  - **Vérification.** Dans un environnement Python 3.12 neuf, avec le seul `app/requirements.txt` installé en vérifiant les empreintes et le paquet `churn` non installé, l'appli s'affiche entièrement (`streamlit.testing`).
-- **Visibilité : pas de phase privée (décision du 2026-11-25).**
-  - **Ce que demande un dépôt privé.** Pour lire un dépôt privé, Streamlit demande à GitHub le droit `repo` : lire et écrire tous les dépôts publics et privés du compte (code, issues, PR, réglages, webhooks, clés de déploiement), avec en plus la gestion des ressources de ses organisations. Ce constat a été fait sur l'écran d'autorisation de GitHub, à la première tentative de déploiement.
-  - **Le choix retenu.** Ce droit a été refusé, car trop large pour une démo, et l'autorisation a été annulée. L'appli sera déployée quand le dépôt deviendra public (étape 9), avec le seul accès aux dépôts publics que Streamlit a déjà. Elle sera donc publique en même temps que le dépôt.
-  - **Ce qui sera public.** Les scores, les facteurs SHAP et les fiches d'action de la coupure 2011-12-10. Ce sont des données dérivées des données publiques UCI (CC BY 4.0), avec les identifiants clients anonymes du jeu, sans aucune donnée personnelle.
-- **Déploiement (2026-11-28).**
-  - **Mise en ligne.** Le dépôt est passé en public. L'appli tourne sur https://churn-retention-mbolmier.streamlit.app, depuis `main`.
-  - **Dépendances utilisées.** Le journal confirme une installation par uv depuis `app/requirements.txt` (40 paquets, ni LightGBM ni MLflow), en Python 3.12.16. Il signale aussi la présence de `uv.lock` et de `pyproject.toml`, qui n'ont pas servi.
-  - **Version de Python.** Le formulaire proposait Python 3.14 par défaut, et non 3.12 comme l'annonçait la documentation : la version a été choisie à la main.
-  - **Seul écart avec le lock.** Community Cloud remplace d'office `pyarrow` 26.0.1 par la 24.0.0, à cause d'un plantage connu (apache/arrow#50471). Vérifié en ligne : le fichier de scores se lit et l'appli affiche les mêmes chiffres qu'en local.
-  - **Accès.** Un visiteur anonyme arrive sur l'appli, sans écran de connexion.
-  - **Mises à jour.** Un push sur `main` met à jour les fichiers de l'appli en ligne sans redémarrer son processus. Les données sont relues grâce à la correction de D-025. En revanche, Streamlit ne surveille que le dossier de l'appli : une modification de `src/` peut demander un redémarrage, depuis « Manage app » puis « Reboot app ».
+- **Decision.**
+  - **Where and how.** The app is hosted on Streamlit Community Cloud, from the `main` branch, once the repository is public. Entry file `app/streamlit_app.py`, Python 3.12, planned address `churn-retention-mbolmier.streamlit.app`.
+  - **Dependencies.** Community Cloud takes the dependency file in the app's folder first, so `app/requirements.txt`, before `uv.lock`. These are the exact versions of the Docker image, with their hashes, without the training stack.
+  - **Code.** The app imports `churn.serving` directly from `src/`, without installing the package.
+  - **No key and no LLM.** The app reads `app_data/scores.parquet`; there is no key and no LLM call.
+  - **Check.** In a fresh Python 3.12 environment, with only `app/requirements.txt` installed with hash checking and the `churn` package not installed, the app renders fully (`streamlit.testing`).
+- **Visibility: no private phase (decision of 2026-11-25).**
+  - **What a private repository requires.** To read a private repository, Streamlit asks GitHub for the `repo` permission: read and write access to every public and private repository of the account (code, issues, PRs, settings, webhooks, deploy keys), plus the management of its organisations' resources. This was observed on GitHub's authorisation screen, at the first deployment attempt.
+  - **The chosen option.** This permission was refused, as too broad for a demo, and the authorisation was revoked. The app will be deployed when the repository goes public (step 9), with only the access to public repositories that Streamlit already has. It will therefore become public at the same time as the repository.
+  - **What will be public.** The scores, the SHAP factors and the retention briefs for the 2011-12-10 cutoff. These are data derived from the public UCI data (CC BY 4.0), with the dataset's anonymous customer IDs, and no personal data at all.
+- **Deployment (2026-11-28).**
+  - **Going live.** The repository went public. The app runs at https://churn-retention-mbolmier.streamlit.app, from `main`.
+  - **Dependencies used.** The log confirms an installation by uv from `app/requirements.txt` (40 packages, neither LightGBM nor MLflow), on Python 3.12.16. It also notes the presence of `uv.lock` and `pyproject.toml`, which were not used.
+  - **Python version.** The form offered Python 3.14 by default, not 3.12 as the documentation said: the version was chosen by hand.
+  - **The only difference from the lock.** Community Cloud automatically replaces `pyarrow` 26.0.1 with 24.0.0, because of a known crash (apache/arrow#50471). Checked online: the scores file is read correctly and the app shows the same figures as locally.
+  - **Access.** An anonymous visitor lands on the app, with no login screen.
+  - **Updates.** A push to `main` updates the online app's files without restarting its process. The data is read again thanks to the D-025 fix. However, Streamlit only watches the app's folder: a change to `src/` may require a restart, from "Manage app" then "Reboot app".
 - **Alternatives.**
-  - Hugging Face Spaces avec notre image Docker : payant depuis 2026, car les Spaces Docker exigent l'abonnement PRO.
-  - Un autre hébergeur Docker (Render par exemple) : non évalué.
-- **Pourquoi.**
-  - C'est gratuit et lié au dépôt GitHub : chaque push sur `main` redéploie l'appli.
-  - Community Cloud lit nos dépendances verrouillées.
-  - Contrepartie : ce n'est pas l'image Docker qui tourne en ligne, mais les mêmes versions exactes. L'image reste construite et testée en CI.
-- **Limites assumées.**
-  - L'appli se met en veille après 12 heures sans visite ; un clic suffit à la réveiller.
-  - Elle est hébergée aux États-Unis.
-  - La documentation ne dit pas si l'on peut changer la branche d'une appli déployée : d'où le déploiement depuis `main` plutôt que depuis une branche d'étape.
+  - Hugging Face Spaces with the project's Docker image: paid since 2026, because Docker Spaces require the PRO subscription.
+  - Another Docker host (Render, for example): not evaluated.
+- **Why.**
+  - It is free and linked to the GitHub repository: every push to `main` redeploys the app.
+  - Community Cloud reads the project's locked dependencies.
+  - The trade-off: it is not the Docker image that runs online, but the same exact versions. The image is still built and tested in CI.
+- **Accepted limitations.**
+  - The app goes to sleep after 12 hours without a visit; one click is enough to wake it up.
+  - It is hosted in the United States.
+  - The documentation does not say whether the branch of a deployed app can be changed: hence the deployment from `main` rather than from a step branch.
 
-## D-027 — Option B : les annulations « Manual » deviennent des annulations dans les features, test lu une troisième fois
+## D-027 — Option B: "Manual" cancellations become cancellations in the features, test read a third time
 
-- **Décision.**
-  - **Ce qui change.** Les lignes d'annulation « Manual » (code `M` sur une facture `C`, isolées par `stg_manual_cancellations`, D-021) entrent dans `customer_features` comme les annulations de produits : à leur propre date, sans être rattachées à la facture d'origine. Elles comptent dans le montant annulé (`cancelled_amount_180d`), donc dans le taux d'annulation (`cancellation_rate_180d`). Elles comptent aussi dans le nombre de factures annulées (`n_cancelled_invoices_180d`) : c'est le choix retenu. Une facture qui mêle des annulations de produits et une ligne « Manual » compte une seule fois.
-  - **Ce qui ne change pas.**
-    - Les ventes restent brutes (`sales_90d`, `sales_180d`, panier moyen), comme pour les annulations de produits. Récence, ancienneté, jours d'achat, factures, produits distincts et pays ne lisent que les lignes de produits.
-    - Le label et la population ignorent toujours les annulations : un achat reste un achat, même annulé le jour même.
-    - La valeur du gain (`net_sales_90d`, D-021) déduisait déjà ces lignes. Les lignes « Manual » de vente (code `M` sur une facture normale) restent écartées, comme en D-021.
-    - Restent aussi inchangés la liste des features (D-015), la grille, la règle de sélection, la méthode de calibration et la règle du seuil (D-017), les hypothèses de gain (D-020) et le prompt v3 (D-024). Les valeurs de la calibration et du seuil, elles, sont réajustées sur la validation.
-  - **Ampleur.**
-    - 397 lignes « Manual » d'annulation, sur 360 factures (229 clients, 337 k£) ; 310 de ces factures n'ont aucune autre ligne.
-    - Sur la fenêtre de 180 jours, la correction change 340 lignes d'entraînement sur 21 841 (94 clients, 1,6 %), dont 104 sans autre annulation. Elle change aussi 34 lignes de validation sur 1 957, 43 lignes de test sur 1 919 et 59 lignes de score sur 2 885.
-    - Au test, le montant annulé du client 15098 passe de 297 £ à 39 267 £, et son taux d'annulation de 1 % à 98 %.
-- **Réentraînement et troisième lecture du test** (écrit avant de lancer `churn.train`).
-  - `churn.train` refait toute la procédure de D-017 sur les nouvelles features. Le modèle final est celui que donne la règle fixée d'avance, la meilleure PR-AUC de validation, quel qu'il soit. On n'en change pas d'après le test.
-  - Le test (2011-09-01) a déjà été lu deux fois : pour évaluer le modèle (D-017), puis pour les chiffres de gain corrigés (D-021). Ce réentraînement en est la **troisième lecture**. Les chiffres précédents du test restent dans ce journal, pour comparaison.
-  - **La validation d'abord.** `churn.train` lit la validation et le test dans la même exécution. La sélection est donc d'abord lancée seule (`select_model`, qui ne reçoit pas le test), et ses résultats sont écrits ci-dessous et commités. Ensuite seulement, `churn.train` refait la même sélection (graines fixes) et lit le test.
-  - **L'option B reste, quel que soit le test.** Le problème a été trouvé par une ligne du test : le client 15098 y est parti, puisque seul un client parti rapporte un gain (D-021). La correction change justement cette ligne. Comparer la PR-AUC du test à celle de D-017 pour garder ou annuler l'option B reviendrait à choisir sur le test. L'avant-après se juge sur la validation (PR-AUC de 0,703 en D-017) ; l'écart au test est seulement décrit.
-  - La correction reste une règle générale, appliquée de la même façon à toutes les coupures. Elle n'a aucun paramètre, donc rien n'y est réglé d'après le test.
-- **Fiches LLM.**
-  - Les probabilités et les facteurs SHAP changent avec le modèle, donc les fiches de faits aussi : presque aucune réponse du cache ne correspond plus.
-  - Toutes les réponses sont redemandées au LLM (`churn.llm_eval --live --final`), avec le même modèle, le même contexte et le même prompt v3.
-  - C'est le **troisième passage de l'échantillon du test**. Il est consigné dans `llm_cache/eval_runs.json` avec une note, et les anciennes réponses vont dans `stale.jsonl`. Le prompt n'est pas modifié d'après ce passage.
+- **Decision.**
+  - **What changes.** The "Manual" cancellation lines (code `M` on a `C` invoice, isolated by `stg_manual_cancellations`, D-021) enter `customer_features` like product cancellations: at their own date, without being linked to the original invoice. They count in the cancelled amount (`cancelled_amount_180d`), and therefore in the cancellation rate (`cancellation_rate_180d`). They also count in the number of cancelled invoices (`n_cancelled_invoices_180d`): that is the option chosen. An invoice that mixes product cancellations and a "Manual" line counts only once.
+  - **What does not change.**
+    - Sales stay gross (`sales_90d`, `sales_180d`, average basket), as for product cancellations. Recency, tenure, purchase days, invoices, distinct products and country only read product lines.
+    - The label and the population still ignore cancellations: a purchase remains a purchase, even if it is cancelled the same day.
+    - The gain value (`net_sales_90d`, D-021) already deducted these lines. "Manual" sales lines (code `M` on a normal invoice) stay excluded, as in D-021.
+    - Also unchanged: the feature list (D-015), the grid, the selection rule, the calibration method and the threshold rule (D-017), the gain assumptions (D-020) and prompt v3 (D-024). The calibration and threshold values, on the other hand, are refitted on validation.
+  - **Scale.**
+    - 397 "Manual" cancellation lines, on 360 invoices (229 customers, £337k); 310 of these invoices have no other line.
+    - Over the 180-day window, the fix changes 340 training rows out of 21,841 (94 customers, 1.6%), 104 of them with no other cancellation. It also changes 34 validation rows out of 1,957, 43 test rows out of 1,919 and 59 scoring rows out of 2,885.
+    - In the test, the cancelled amount of customer 15098 goes from £297 to £39,267, and their cancellation rate from 1% to 98%.
+- **Retraining and third read of the test** (written before running `churn.train`).
+  - `churn.train` redoes the whole D-017 procedure on the new features. The final model is whatever the rule set in advance gives, the best validation PR-AUC. It is not changed based on the test.
+  - The test (2011-09-01) has already been read twice: to evaluate the model (D-017), then for the corrected gain figures (D-021). This retraining is its **third read**. The previous test figures stay in this log, for comparison.
+  - **Validation first.** `churn.train` reads validation and test in the same run. The selection is therefore first run on its own (`select_model`, which does not receive the test), and its results are written below and committed. Only then does `churn.train` redo the same selection (fixed seeds) and read the test.
+  - **Option B stays, whatever the test says.** The issue was found through a test row: customer 15098 churned there, since only a churned customer brings in a gain (D-021). The fix changes precisely that row. Comparing the test PR-AUC with that of D-017 to keep or cancel option B would amount to choosing on the test. The before/after comparison is judged on validation (PR-AUC of 0.703 in D-017); the difference on the test is only described.
+  - The fix remains a general rule, applied the same way to every cutoff. It has no parameter, so nothing in it is tuned on the test.
+- **LLM briefs.**
+  - The probabilities and the SHAP factors change with the model, so the fact sheets do too: almost no answer in the cache matches any more.
+  - Every answer is requested again from the LLM (`churn.llm_eval --live --final`), with the same model, the same context and the same prompt v3.
+  - This is the **third run of the test sample**. It is logged in `llm_cache/eval_runs.json` with a note, and the old answers go to `stale.jsonl`. The prompt is not modified based on this run.
 - **Alternatives.**
-  - Compter les lignes « Manual » dans les montants seulement (écarté). 104 lignes d'entraînement auraient alors un montant annulé avec « 0 facture annulée ». Et l'appel qualité (D-022), permis seulement quand ce nombre est positif, leur resterait fermé.
-  - Des ventes nettes des annulations. Toutes les lignes qui ont une annulation de produit changeraient, pas seulement ces 340. Et une annulation serait parfois déduite de ventes d'une autre fenêtre, quand la commande d'origine est plus ancienne.
-  - Garder les lignes « Manual » dans `stg_transactions`. Elles changeraient les comptes du nettoyage et la règle « produits seulement » (D-012), alors que le modèle dédié existe déjà.
-  - Ne rien changer : c'était le statu quo de D-021.
-  - Garder les textes modèles au lieu de redemander les réponses (écarté) : la démo n'afficherait plus aucun texte du LLM.
-- **Pourquoi.**
-  - Une annulation « Manual » est un avoir comme un autre : la commande est restée dans les ventes, mais le client ne l'a pas payée. Pour une annulation de produit, le modèle voit la vente et l'annulation ; pour une annulation « Manual », il ne voyait que la vente.
-  - Traiter les deux de la même façon rend les features cohérentes avec la valeur du gain (D-021) et avec la règle « annulations à leur propre date ».
-  - Compter la facture garde la fiche lisible pour le commercial, puisqu'un montant annulé va avec au moins une facture annulée. Cela ouvre aussi l'appel qualité à ces clients.
-- **Pourquoi ce n'est pas une fuite.** Les lignes « Manual » rejoignent les lignes de produits avant l'unique jointure, qui filtre `invoice_day < cutoff_date`. Leur dédoublonnage compare des copies exactes, ligne par ligne.
-- **Vérifications.**
-  - **Jeu synthétique.** Il gagne quatre cas :
-    - une commande de 600 £ annulée une heure plus tard par une ligne « Manual » sur sa propre facture, comme pour le client 15098 ;
-    - une ligne « Manual » sur la même facture qu'une annulation de produit, datée à minuit le jour d'une coupure ;
-    - une ligne « Manual » dans la fenêtre de label de la coupure de test ;
-    - une ligne « Manual » de vente, qui doit rester exclue.
+  - Counting "Manual" lines in the amounts only (rejected). 104 training rows would then have a cancelled amount with "0 cancelled invoices". And the quality call (D-022), allowed only when that number is positive, would remain closed to them.
+  - Sales net of cancellations. Every row with a product cancellation would change, not just these 340. And a cancellation would sometimes be deducted from the sales of another window, when the original order is older.
+  - Keeping "Manual" lines in `stg_transactions`. They would change the cleaning counts and the "products only" rule (D-012), whereas the dedicated model already exists.
+  - Changing nothing: that was the status quo of D-021.
+  - Keeping the template texts instead of requesting the answers again (rejected): the demo would no longer show any text from the LLM.
+- **Why.**
+  - A "Manual" cancellation is a credit note like any other: the order stayed in the sales, but the customer did not pay for it. For a product cancellation, the model sees the sale and the cancellation; for a "Manual" cancellation, it only saw the sale.
+  - Treating both the same way makes the features consistent with the gain value (D-021) and with the "cancellations at their own date" rule.
+  - Counting the invoice keeps the brief readable for the account manager, since a cancelled amount goes with at least one cancelled invoice. It also opens the quality call to these customers.
+- **Why it is not leakage.** The "Manual" lines join the product lines before the single join, which filters `invoice_day < cutoff_date`. Their deduplication compares exact copies, row by row.
+- **Checks.**
+  - **Synthetic dataset.** It gains four cases:
+    - a £600 order cancelled one hour later by a "Manual" line on its own invoice, as for customer 15098;
+    - a "Manual" line on the same invoice as a product cancellation, dated at midnight on a cutoff day;
+    - a "Manual" line in the label window of the test cutoff;
+    - a "Manual" sales line, which must stay excluded.
 
-    Le test « voyage dans le temps » tourne aussi à la coupure de test.
-  - **Deux nouveaux tests dbt**, qui tournent aussi sur les vraies données :
-    - les features voient toutes les annulations que la valeur déduit (sur les anciennes features, ce test signale 205 lignes client × coupure) ;
-    - les trois features d'annulation sont égales à un recomptage indépendant, borné explicitement à `[coupure − 180 jours ; coupure)`. Ce test-là borne les features par le haut : une fuite ne peut que les gonfler.
-  - **Fuites volontaires.**
-    - Lignes « Manual » qui échappent au filtre de date : le recomptage échoue sur 755 lignes réelles (essai sur une copie de l'entrepôt). Sur le jeu synthétique, le test « voyage dans le temps » échoue aux trois coupures, même sans le recomptage.
-    - Lignes « Manual » du jour de la coupure : le recomptage échoue, et le test « voyage dans le temps » aussi.
-    - Lignes « Manual » retirées du nombre de factures (l'option écartée) : le premier nouveau test échoue.
-  - **Données réelles.**
-    - `dbt build` passe ses 39 tests.
-    - Entre l'ancienne et la nouvelle table, seules les trois features d'annulation changent : sur 340 lignes d'entraînement, 34 de validation, 43 de test et 59 de score.
-    - Les ventes bougent d'au plus 7 × 10⁻¹¹ £, parce que DuckDB additionne en parallèle, dans un ordre qui varie d'une construction à l'autre.
-    - Le taux d'annulation dépasse 1 sur 47 lignes au lieu de 16 : un avoir « Manual » peut porter sur une commande plus ancienne que la fenêtre. Il monte jusqu'à 14,3 pour le client 17017.
-- **Relecture anti-fuite (2026-11-28).**
-  - **Verdict.** Elle ne trouve aucune fuite. Elle a recalculé les trois features depuis la table brute, et les 28 602 lignes concordent. Elle a vérifié que les avoirs « Manual » portent leur vraie date, puisque les numéros de facture croissent avec le temps, et que leur dédoublonnage tient. Elle n'a calculé aucune statistique sur le label du test.
-  - **Ses remarques, toutes traitées avant le réentraînement :**
-    - `churn.train` lit la validation et le test en une seule fois : la sélection est donc lancée seule d'abord (voir plus haut) ;
-    - le problème a été trouvé par une ligne du test : d'où la phrase « l'option B reste, quel que soit le test » ;
-    - il manquait une borne haute sur les vraies données : c'est le test de recomptage ;
-    - il fallait prouver que le test « voyage dans le temps » attrape une fuite des lignes « Manual » : c'est fait, et une ligne « Manual » dans la fenêtre de label de la coupure de test le rend utile aussi à cette coupure ;
-    - pour le LLM, le passage final reçoit une note (`--note`), et `churn.score` tourne après lui.
-- **Résultat sur la validation** (écrit et commité avant de lire le test ; sélection lancée seule, sans le test).
-  - **Les candidats.** Les 20 se tiennent toujours en 0,01 de PR-AUC, de 0,692 à 0,701.
-  - **Le modèle final**, selon la règle fixée d'avance, est le LightGBM avec `cutoff_month`, `num_leaves` = 31, `min_child_samples` = 20 (249 arbres) : PR-AUC de validation 0,701, log loss 0,552. Avant l'option B, c'était `num_leaves` = 15, `min_child_samples` = 100 (308 arbres), avec 0,703 et 0,551.
-  - **Les références.**
-    - Meilleur LightGBM sans le mois : 0,699 (avant : 0,701).
-    - Meilleure logistique : 0,695 (`C` = 0,01, sans le mois ; avant : 0,699).
-    - Règle RFM : 0,672, inchangée, puisqu'elle ne lit pas les annulations.
-  - **Calibration et seuil.** Platt : a = 1,068, b = 0,148 (avant : 1,081 et 0,151). Seuil F1 : 0,351 (avant : 0,370). C'est ce seuil figé qui ouvre désormais l'e-mail de relance (D-022).
-  - **Lecture.** Sur la validation, l'option B ne gagne rien : le modèle final perd 0,002 de PR-AUC, de l'ordre du bruit sur 1 957 lignes. Elle reste pour la raison donnée plus haut : des features justes, cohérentes avec la valeur du gain. Le réglage retenu change, mais les candidats sont si proches que leur ordre relève du bruit.
-- **Résultat sur le test, et ce qu'on n'en fait pas** (troisième lecture, après le commit de la validation).
-  - **`churn.train` refait la même sélection** que le passage sur la validation seule : même modèle, mêmes 249 arbres, même calibration et même seuil.
-  - **Les chiffres.**
-    - Le modèle final fait 0,561 de PR-AUC (0,554 en D-017), la logistique 0,543 (0,545) et la règle RFM 0,506 (inchangée).
-    - Le modèle final a une ROC-AUC de 0,756, une précision de 63,0 % sur les 10 % les plus à risque et un score de Brier de 0,180. Il prédit 33,0 % de départs pour 31,9 % observés.
-  - **Les écarts.** Avec la logistique, l'écart est de +0,018, avec un intervalle bootstrap à 95 % de [−0,001 ; +0,035] : il n'est toujours pas démontrable. Avec la règle RFM, il est de +0,055 [+0,021 ; +0,087].
-  - **Ce qu'on n'en fait pas.**
-    - Le test gagne 0,007 quand la validation perd 0,002 : ce sont deux écarts de l'ordre du bruit, et aucun ne décide de l'option B.
-    - Le LightGBM sans le mois fait 0,559 : on ne change pas de modèle.
-  - **Le client 15098.** Il devient l'exemple « client à un seul jour d'achat le plus à risque » de `docs/explanations.md`, choisi par le code (92,8 %, porté par son taux d'annulation de 98 %). C'est l'effet attendu de la correction sur la ligne même qui l'a fait trouver. Cela ne prouve rien de plus.
-  - **Le gain (scénario central).** 113 clients appelés (5,9 %), pour un gain net de 1 031 £ par trimestre (117 et 920 £ avant), ou 759 £ sans le meilleur client. Prudent : −108 £ (−78 £ avant) ; optimiste : 15 341 £ (15 105 £ avant). Classer par probabilité seule rapporte au mieux 19 £, avec un seul appel, et perd de l'argent dès le troisième.
-- **Fiches LLM : résultat du troisième passage** (consigné dans `llm_cache/eval_runs.json`).
-  - **Réponses.** 267 réponses sont redemandées au LLM. Une seule fiche est restée identique au caractère près : celle du client 14482, dans l'échantillon de mise au point (probabilité arrondie au pour cent, mêmes facteurs). Sa réponse est reprise du cache, comme le veut la clé. Les 269 autres anciennes réponses sont dans `stale.jsonl`.
-  - **Test.** 48 des 50 premières réponses passent toutes les règles. Les 2 autres (clients 14257 et 15582) avaient une phrase de synthèse de plus de 25 mots, et la relance les a corrigées. Le taux de premières réponses à reprendre reste de 4 %, avec un intervalle exact à 95 % de 0,5 % à 13,7 %. Le choix entre deux appels rejoint la règle de référence 12 fois sur 12 (11 sur 12 au passage précédent).
-  - **Contrôle et démo.** Le contrôle (Haiku 5.5) n'a aucune réponse à reprendre sur 50, la démo aucune sur 150. Aucun client ne finit avec le texte de repli.
-  - **Ce que ce passage ne règle pas.** Le prompt reste le v3, et aucune réponse n'a été choisie entre deux passages.
-- **Scores de la démo** (coupure 2011-12-10, 2 885 clients actifs).
-  - 932 appels rentables (935 avant), dont 66 appels qualité (57 avant) ; 1 479 e-mails (1 443) ; 474 clients sans action (507).
-  - La probabilité moyenne reste de 58 % : c'est l'effet décembre (D-025).
-  - Les 150 clients prioritaires ont une fiche rédigée par le LLM.
-  - Les captures de l'appli du README ont été refaites.
-  - **Correction du service.** `churn.score` arrondissait le gain espéré d'un appel au centime. Celui du client 17966 (0,0035 £, appel permis) devenait donc 0,00 £, et un test de l'appli l'a signalé. Le gain est désormais stocké sans arrondi, et l'appli l'affiche toujours au centime. Un test unitaire couvre ce cas.
+    The "time travel" test also runs at the test cutoff.
+  - **Two new dbt tests**, which also run on the real data:
+    - the features see every cancellation that the value deducts (on the old features, this test flags 205 customer-cutoff rows);
+    - the three cancellation features are equal to an independent recount, explicitly bounded to `[cutoff − 180 days, cutoff)`. This test bounds the features from above: a leak can only inflate them.
+  - **Deliberate leaks.**
+    - "Manual" lines that escape the date filter: the recount fails on 755 real rows (tried on a copy of the warehouse). On the synthetic dataset, the "time travel" test fails at all three cutoffs, even without the recount.
+    - "Manual" lines from the cutoff day: the recount fails, and so does the "time travel" test.
+    - "Manual" lines removed from the number of invoices (the rejected option): the first new test fails.
+  - **Real data.**
+    - `dbt build` passes its 39 tests.
+    - Between the old and the new table, only the three cancellation features change: on 340 training rows, 34 validation rows, 43 test rows and 59 scoring rows.
+    - Sales move by at most £7e-11, because DuckDB sums in parallel, in an order that varies from one build to the next.
+    - The cancellation rate exceeds 1 on 47 rows instead of 16: a "Manual" credit note can relate to an order older than the window. It goes up to 14.3 for customer 17017.
+- **Leakage review (2026-11-28).**
+  - **Verdict.** It finds no leakage. It recomputed the three features from the raw table, and all 28,602 rows match. It checked that the "Manual" credit notes carry their real date, since invoice numbers increase over time, and that their deduplication holds. It computed no statistic on the test label.
+  - **Its remarks, all addressed before retraining:**
+    - `churn.train` reads validation and test in a single run: the selection is therefore run on its own first (see above);
+    - the issue was found through a test row: hence the sentence "option B stays, whatever the test says";
+    - an upper bound on the real data was missing: that is the recount test;
+    - it had to be proven that the "time travel" test catches a leak of "Manual" lines: this is done, and a "Manual" line in the label window of the test cutoff makes it useful at that cutoff too;
+    - for the LLM, the final run gets a note (`--note`), and `churn.score` runs after it.
+- **Result on validation** (written and committed before reading the test; selection run on its own, without the test).
+  - **The candidates.** All 20 are still within 0.01 of PR-AUC, from 0.692 to 0.701.
+  - **The final model**, following the rule set in advance, is the LightGBM with `cutoff_month`, `num_leaves` = 31, `min_child_samples` = 20 (249 trees): validation PR-AUC 0.701, log loss 0.552. Before option B, it was `num_leaves` = 15, `min_child_samples` = 100 (308 trees), with 0.703 and 0.551.
+  - **The baselines.**
+    - Best LightGBM without the month: 0.699 (before: 0.701).
+    - Best logistic regression: 0.695 (`C` = 0.01, without the month; before: 0.699).
+    - RFM rule: 0.672, unchanged, since it does not read cancellations.
+  - **Calibration and threshold.** Platt: a = 1.068, b = 0.148 (before: 1.081 and 0.151). F1 threshold: 0.351 (before: 0.370). This frozen threshold is now the one that opens the reminder email (D-022).
+  - **Reading.** On validation, option B gains nothing: the final model loses 0.002 of PR-AUC, of the order of noise on 1,957 rows. It stays for the reason given above: correct features, consistent with the gain value. The selected setting changes, but the candidates are so close that their order is down to noise.
+- **Result on the test, and what is not done with it** (third read, after the validation commit).
+  - **`churn.train` redoes the same selection** as the validation-only run: same model, same 249 trees, same calibration and same threshold.
+  - **The figures.**
+    - The final model scores 0.561 PR-AUC (0.554 in D-017), the logistic regression 0.543 (0.545) and the RFM rule 0.506 (unchanged).
+    - The final model has a ROC-AUC of 0.756, a precision of 63.0% on the riskiest 10% and a Brier score of 0.180. It predicts 33.0% churn for 31.9% observed.
+  - **The gaps.** With the logistic regression, the gap is +0.018, with a 95% bootstrap interval of [−0.001, +0.035]: it is still not demonstrable. With the RFM rule, it is +0.055 [+0.021, +0.087].
+  - **What is not done with it.**
+    - The test gains 0.007 while validation loses 0.002: these are two differences of the order of noise, and neither decides option B.
+    - LightGBM without the month scores 0.559: the model is not changed.
+  - **Customer 15098.** This customer becomes the "one-time buyer, highest risk" example in `docs/explanations.md`, chosen by the code (92.8%, driven by their 98% cancellation rate). That is the expected effect of the fix on the very row that led to it. It proves nothing more.
+  - **The gain (central scenario).** 113 customers called (5.9%), for a net gain of £1,031 per quarter (117 and £920 before), or £759 without the top customer. Prudent: −£108 (−£78 before); optimistic: £15,341 (£15,105 before). Ranking by probability alone brings in £19 at best, with a single call, and loses money from the third call on.
+- **LLM briefs: result of the third run** (logged in `llm_cache/eval_runs.json`).
+  - **Answers.** 267 answers are requested again from the LLM. Only one fact sheet stayed identical to the character: that of customer 14482, in the development sample (probability rounded to the nearest percent, same factors). Its answer is taken from the cache, as the key requires. The other 269 old answers are in `stale.jsonl`.
+  - **Test.** 48 of the 50 first answers pass every rule. The other 2 (customers 14257 and 15582) had a headline of more than 25 words, and the retry fixed them. The rate of first answers needing a retry stays at 4%, with an exact 95% interval of 0.5% to 13.7%. The choice between two calls matches the reference rule 12 times out of 12 (11 out of 12 in the previous run).
+  - **Control and demo.** The control (Haiku 5.5) has no answer needing a retry out of 50, and the demo none out of 150. No customer ends up with the fallback text.
+  - **What this run does not settle.** The prompt remains v3, and no answer was chosen between two runs.
+- **Demo scores** (cutoff 2011-12-10, 2,885 active customers).
+  - 932 profitable calls (935 before), including 66 quality calls (57 before); 1,479 emails (1,443); 474 customers with no action (507).
+  - The mean probability stays at 58%: that is the December effect (D-025).
+  - The 150 priority customers have a brief written by the LLM.
+  - The app screenshots in the README were retaken.
+  - **Serving fix.** `churn.score` rounded the expected gain of a call to the penny. That of customer 17966 (£0.0035, call allowed) therefore became £0.00, and an app test flagged it. The gain is now stored unrounded, and the app still displays it to the penny. A unit test covers this case.
