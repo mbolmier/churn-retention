@@ -128,6 +128,12 @@ docker run --rm -p 8501:8501 churn-retention
 docker run --rm -p 8000:8000 churn-retention uvicorn churn.api:app --host 0.0.0.0 --port 8000
 ```
 
+## About this project
+
+I built this project to learn, hands-on, how a churn model is built and shipped properly: defining a target when the data has none, validating over time without leakage, comparing against simple baselines, turning predictions into a business decision, and putting a model behind an API and an app. It was also a way to practise tools used in industry: dbt and DuckDB for SQL pipelines, scikit-learn and LightGBM, MLflow, SHAP, FastAPI, Streamlit, Docker and GitHub Actions.
+
+I used Claude, an AI assistant, throughout the project: to understand concepts I had not used before, to compare possible approaches and to help write and review the code. The decisions are mine: the churn definition, the validation design, the business assumptions behind the gain curve, the trade-offs between options and what to publish. Each decision is written down with its alternatives in the [decision log](docs/decisions.md).
+
 ## Limitations
 
 - **Anonymous customers.** 15% of revenue has no customer ID: those sales fall outside the scope of churn.
