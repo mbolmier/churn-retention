@@ -180,7 +180,7 @@ Chaque décision : ce qu'on a choisi, les alternatives écartées, pourquoi. Les
 - **Alternatives.** L'importance native de LightGBM (nombre de découpes ou gain, sans sens ni lecture par client) ; l'importance par permutation (globale seulement) ; LIME (approximation locale, instable d'un essai à l'autre) ; expliquer les probabilités calibrées (les contributions ne s'additionnent plus).
 - **Pourquoi.** SHAP donne la même lecture globale et individuelle, avec un sens (le facteur pousse vers le départ ou vers la fidélité), ce dont l'étape 7 a besoin pour proposer une action. Dans une coupure, `cutoff_month` vaut la même chose pour tous les clients : c'est la feature la plus « importante » au test (moyenne |SHAP| 0,59), mais elle dit seulement que les clients actifs fin août reviennent presque tous acheter pendant le pic d'avant Noël (septembre à novembre, le trimestre le plus fort de l'année), d'où le churn le plus bas de toutes les coupures. Ce n'est pas un levier commercial, donc on ne la présente pas comme une raison propre au client.
 
-## D-020 — Courbe de gain : hypothèses chiffrées (décision métier de Martin) et règle de ciblage
+## D-020 — Courbe de gain : hypothèses chiffrées (décision métier) et règle de ciblage
 
 - **Décision.**
   - **Simulation.** Elle porte sur la coupure de test (2011-09-01), avec le modèle final figé. Pour chaque client contacté :
@@ -188,13 +188,13 @@ Chaque décision : ce qu'on a choisi, les alternatives écartées, pourquoi. Les
     - qu'il parte ou non, l'appel coûte **c**.
   - **Calcul.** CA protégé = s × valeur, sommé sur les clients contactés partis. Gain net = marge **m** × CA protégé − c × nombre de clients contactés.
   - **Valeur d'un client retenu.** Son CA des 90 jours avant la coupure, pris comme estimation du trimestre suivant. Il est connu à la coupure. Corrigé par D-021 : c'est désormais le CA net de toutes les annulations, lignes « Manual » comprises.
-  - **Hypothèses retenues par Martin** (scénario central, appel seul, sans remise) : s = 20 %, c = 20 £, m = 30 %. Sensibilité : un scénario prudent (10 %, 30 £, 25 %) et un optimiste (30 %, 10 £, 40 %).
+  - **Hypothèses retenues** (scénario central, appel seul, sans remise) : s = 20 %, c = 20 £, m = 30 %. Sensibilité : un scénario prudent (10 %, 30 £, 25 %) et un optimiste (30 %, 10 £, 40 %).
   - **Règle de ciblage.** On contacte un client si son gain espéré est positif : p × s × m × valeur > c, avec p la probabilité calibrée. Les clients sont classés par ce gain espéré. La courbe par probabilité seule et le ciblage au hasard sont tracés pour comparaison.
-- **Alternatives.** Une remise de 5 % sur la commande suivante, accordée aussi aux clients qui seraient restés (option B, écartée par Martin). La valeur comme CA réel du trimestre suivant (inconnue au moment de décider, et nulle pour les partants). Un ciblage à taille fixe (top 10 %). Un seuil choisi au maximum de la courbe du test.
+- **Alternatives.** Une remise de 5 % sur la commande suivante, accordée aussi aux clients qui seraient restés (option B, écartée). La valeur comme CA réel du trimestre suivant (inconnue au moment de décider, et nulle pour les partants). Un ciblage à taille fixe (top 10 %). Un seuil choisi au maximum de la courbe du test.
 - **Pourquoi.** Un appel commercial est l'action la plus simple à défendre en B2B, et son coût est clair. La règle du gain espéré découle des hypothèses : elle ne se règle pas sur le test, contrairement à un seuil choisi au sommet de la courbe observée. Elle utilise la probabilité calibrée, d'où l'intérêt de la calibration (D-017). Classer par gain espéré plutôt que par probabilité seule fait passer d'abord les gros clients à risque, ce que la courbe permet de vérifier.
 - **Limites assumées.** Le taux de succès est une hypothèse, pas une mesure : seule une campagne avec un groupe témoin le mesurerait. La valeur du trimestre précédent surestime celle des clients qui ralentissaient déjà. Le gain est simulé sur une seule coupure, celle de septembre, où le churn est le plus bas de l'année (le trimestre qui suit est le pic d'avant Noël), alors que la valeur vient d'un trimestre creux (juin à août) : une autre saison donnerait d'autres chiffres.
 
-## D-021 — Valeur d'un client retenu : CA net des 90 jours, annulations « Manual » comprises (choix de Martin, problème trouvé sur le test)
+## D-021 — Valeur d'un client retenu : CA net des 90 jours, annulations « Manual » comprises (décision métier, problème trouvé sur le test)
 
 - **Décision.**
   - **Nouvelle définition.** La valeur d'un client retenu dans la courbe de gain (D-020) devient son **CA net des 90 jours avant la coupure** : ventes de produits, moins les annulations de produits, moins les lignes d'annulation « Manual » (code `M` sur une facture `C`), le tout daté dans la même fenêtre. Une valeur négative est ramenée à 0.
@@ -211,7 +211,7 @@ Chaque décision : ce qu'on a choisi, les alternatives écartées, pourquoi. Les
 - **Alternatives.**
   - Corriger le nettoyage lui-même (les lignes « Manual » d'annulation deviennent des annulations dans les features), avec des montants de features nets. Il faudrait réentraîner, refaire la relecture et regarder le test une troisième fois. Sur la fenêtre de 180 jours des features, 340 lignes d'entraînement sur 21 841 (94 clients, 1,6 %) contiennent une annulation « Manual » ; à reconsidérer plus tard. Fait depuis : c'est D-027.
   - Ne rien changer et documenter.
-  - Déduire aussi les remises (code `D`, 13,8 k£ sur 52 clients) et les autres ajustements : hors du choix de Martin, et faible.
+  - Déduire aussi les remises (code `D`, 13,8 k£ sur 52 clients) et les autres ajustements : hors du choix retenu, et faible.
 - **Pourquoi.** La valeur d'un client doit être ce qu'il a réellement payé : une commande annulée le jour même ne protège aucun chiffre d'affaires. Corriger seulement la valeur règle le chiffre faux de la courbe de gain sans toucher au modèle déjà relu et évalué.
 - **Limite assumée.** Les lignes « Manual » de vente (code `M` sur une facture normale : 688 lignes après dédoublonnage, 443 clients) ne sont pas ajoutées à la valeur, alors que les annulations « Manual » en sont retirées. La valeur est donc un peu prudente quand un client a les deux dans la fenêtre : au test, 4 clients, 646 £ au plus.
 
@@ -230,23 +230,23 @@ Chaque décision : ce qu'on a choisi, les alternatives écartées, pourquoi. Les
     - `no_action`.
   - **Rôle du LLM.** Il reçoit une fiche de faits : probabilité, valeur nette des 90 jours (D-021), gain espéré d'un appel, nouveau client ou habitué, pays, les 3 facteurs SHAP qui augmentent le risque et les 3 qui le réduisent (D-019, effet de saison à part). Il choisit l'action parmi celles permises et écrit, en anglais, une phrase de synthèse, 1 à 3 raisons qui citent chacune un facteur de la fiche, et 2 ou 3 points à aborder.
   - **Référence.** Une règle simple sert de point de comparaison et de texte de repli : appel qualité si une annulation figure parmi les facteurs de risque, sinon l'appel du segment.
-- **Alternatives.** Laisser le LLM décider qui appeler (il dépenserait le budget sans chiffrage) ; une remise volume (option B de D-020, écartée par Martin) ; des textes entièrement fixes, sans LLM.
-- **Pourquoi.** La décision qui coûte de l'argent reste calculée, testée et défendable avec les hypothèses de Martin. Le LLM n'intervient que là où il apporte quelque chose : relier les facteurs d'un client à une raison et à une conversation concrète pour le commercial. Le choix d'action n'est réel que pour les clients qui ont deux appels permis (environ un tiers des appels au test) ; pour les autres, la valeur du LLM est dans le texte, et la règle de référence permet de le dire honnêtement.
-- **Statut.** Catalogue proposé à Martin, et validé par lui le 2026-11-25 avant la fusion (décision métier).
+- **Alternatives.** Laisser le LLM décider qui appeler (il dépenserait le budget sans chiffrage) ; une remise volume (option B de D-020, écartée) ; des textes entièrement fixes, sans LLM.
+- **Pourquoi.** La décision qui coûte de l'argent reste calculée, testée et défendable avec les hypothèses retenues en D-020. Le LLM n'intervient que là où il apporte quelque chose : relier les facteurs d'un client à une raison et à une conversation concrète pour le commercial. Le choix d'action n'est réel que pour les clients qui ont deux appels permis (environ un tiers des appels au test) ; pour les autres, la valeur du LLM est dans le texte, et la règle de référence permet de le dire honnêtement.
+- **Statut.** Catalogue validé le 2026-11-25 avant la fusion (décision métier).
 
-## D-023 — Fournisseur : Claude via Claude Code et l'abonnement de Martin, réponses versionnées en cache (choix de Martin)
+## D-023 — Fournisseur : Claude via Claude Code et un abonnement personnel, réponses versionnées en cache
 
 - **Décision.**
-  - **Comment le modèle est appelé.** Claude Opus 5.5 (`claude-opus-5-5`, effort `low`) est appelé par la commande `claude -p --json-schema` de Claude Code, en mode script, avec l'abonnement de Martin, sans clé API. Il n'y a ni outil, ni serveur MCP, ni session enregistrée, ni réglage utilisateur (`--setting-sources=project,local`), et l'appel part d'un dossier temporaire vide.
+  - **Comment le modèle est appelé.** Claude Opus 5.5 (`claude-opus-5-5`, effort `low`) est appelé par la commande `claude -p --json-schema` de Claude Code, en mode script, avec un abonnement personnel, sans clé API. Il n'y a ni outil, ni serveur MCP, ni session enregistrée, ni réglage utilisateur (`--setting-sources=project,local`), et l'appel part d'un dossier temporaire vide.
   - **Ce que le modèle reçoit.** Le prompt système, la fiche du client, et ce que Claude Code ajoute de lui-même : l'adresse e-mail du compte (aucune réponse ne la reprend, c'est vérifié).
-  - **Correction après la relecture.** Les premières réponses avaient aussi reçu le `~/.claude/CLAUDE.md` de Martin, une note de trois lignes sur un autre outil, sans rapport avec la tâche. Il est exclu depuis, et toutes les réponses ont été redemandées.
+  - **Correction après la relecture.** Les premières réponses avaient aussi reçu le fichier personnel `~/.claude/CLAUDE.md`, une note de trois lignes sur un autre outil, sans rapport avec la tâche. Il est exclu depuis, et toutes les réponses ont été redemandées.
   - **Le cache.** Chaque réponse est enregistrée dans `llm_cache/retention.jsonl`, versionné dans le dépôt. La clé est l'empreinte SHA-256 du modèle, de l'effort, de ce contexte, du prompt système, de la fiche et du schéma : toute modification de l'un d'eux fait redemander la réponse. Les réponses qui ne servent plus sont déplacées dans `llm_cache/stale.jsonl`, pas effacées.
   - **Rejouer sans connexion.** La CI, l'appli en ligne et toute personne qui clone le dépôt rejouent le cache sans connexion ni clé. Un client absent du cache reçoit le texte de repli, marqué comme tel.
   - **Changer de fournisseur** revient à écrire une classe avec une méthode `complete`.
-- **Alternatives** (proposées à Martin avec leurs coûts) : Gemini Flash-Lite en offre gratuite ; Claude Haiku 5.5 par l'API, environ 0,30 $ pour l'étape ; un modèle ouvert en local avec Ollama.
+- **Alternatives** (avec leurs coûts) : Gemini Flash-Lite en offre gratuite ; Claude Haiku 5.5 par l'API, environ 0,30 $ pour l'étape ; un modèle ouvert en local avec Ollama.
 - **Pourquoi.**
-  - **Le choix.** C'est celui de Martin : il a un abonnement Claude Max dont il veut utiliser les jetons plutôt que de payer une API en plus.
-  - **Ce que les conditions permettent.** La documentation de Claude Code réserve la connexion par abonnement à « l'usage ordinaire de Claude Code ». Elle permet explicitement à un utilisateur de se connecter au binaire Claude Code non modifié avec son propre abonnement. Elle interdit en revanche de faire passer par un abonnement les requêtes d'autres utilisateurs. Ici, c'est Martin qui lance le binaire officiel sur sa machine, pour son projet, pour environ 200 réponses. L'appli publique ne fait jamais d'appel : elle lit le cache.
+  - **Le choix.** J'ai un abonnement Claude Max, dont je veux utiliser les jetons plutôt que de payer une API en plus.
+  - **Ce que les conditions permettent.** La documentation de Claude Code réserve la connexion par abonnement à « l'usage ordinaire de Claude Code ». Elle permet explicitement à un utilisateur de se connecter au binaire Claude Code non modifié avec son propre abonnement. Elle interdit en revanche de faire passer par un abonnement les requêtes d'autres utilisateurs. Ici, c'est moi qui lance le binaire officiel sur ma machine, pour mon projet, pour environ 200 réponses. L'appli publique ne fait jamais d'appel : elle lit le cache.
   - **Le modèle.** Opus 5.5 a été choisi avant toute mesure : c'est le modèle le plus capable proposé par défaut, et l'abonnement en couvre le coût. En effort bas, il répond en 5 à 6 secondes. Le contrôle avec Haiku 5.5 du rapport ne sert pas à revenir sur ce choix : comparer des modèles sur le test, ce serait choisir d'après le test (D-017).
   - **Le cache.** Il rend la démo reproductible et gratuite, et il protège contre les changements de modèle.
 - **Limites assumées.**
@@ -271,11 +271,11 @@ Chaque décision : ce qu'on a choisi, les alternatives écartées, pourquoi. Les
   - **Évaluation** (`uv run python -m churn.llm_eval`, rapport `docs/llm_evaluation.md`), sur des échantillons tirés avec une graine fixe :
     - **mise au point** : 16 clients de la coupure de validation, seuls regardés pendant l'écriture du prompt. Trois versions du prompt : la v1 passait tous les contrôles, mais le sens de chaque facteur n'était vérifié qu'à la main ; la v2 ajoute le champ `effect`, vérifié en code ; la v3 interdit de citer un facteur sans valeur, après quatre réponses sur 16 qui le faisaient ;
     - **évaluation** : 50 clients de la coupure de test, autant par type de fiche (appel nouveau client, appel habitué, appel avec annulations, e-mail). Les appels sont donc volontairement surreprésentés : 87 % des clients du test qui passent par le LLM reçoivent un e-mail. Ils sont répondus avec le prompt figé ;
-    - **contrôle** : les mêmes 50 clients du test, passés à un modèle plus petit (Claude Haiku 5.5). Il a été ajouté après la lecture du premier passage, parce qu'aucun garde-fou ne s'était déclenché. Il sert à voir si les garde-fous réagissent sur de vraies réponses et ne choisit rien, pas même le modèle ;
+    - **contrôle** : les mêmes 50 clients du test, passés à un modèle plus petit (Haiku 5.5). Il a été ajouté après la lecture du premier passage, parce qu'aucun garde-fou ne s'était déclenché. Il sert à voir si les garde-fous réagissent sur de vraies réponses et ne choisit rien, pas même le modèle ;
     - **démo** : les 150 clients de la coupure de score au plus fort gain espéré d'un appel (100 appels, 50 e-mails).
-  - **Mesures** : réponses acceptées du premier coup, après la relance ou remplacées ; règles enfreintes au premier essai, avec une borne supérieure à 95 % quand on n'en voit aucune ; accord avec la règle de référence quand deux appels sont permis ; jetons et durée. La qualité des textes passe par une grille de relecture humaine de 10 réponses, à remplir par Martin.
+  - **Mesures** : réponses acceptées du premier coup, après la relance ou remplacées ; règles enfreintes au premier essai, avec une borne supérieure à 95 % quand on n'en voit aucune ; accord avec la règle de référence quand deux appels sont permis ; jetons et durée. La qualité des textes passe par une grille de relecture humaine de 10 réponses, à remplir.
   - **Protocole garanti par le code** (après la relecture anti-fuite) :
-    - `--live` ne demande à Claude que l'échantillon de mise au point ;
+    - `--live` ne demande au LLM que l'échantillon de mise au point ;
     - il faut `--final` pour le test, le contrôle et la démo ;
     - chaque passage final est consigné dans `llm_cache/eval_runs.json` (date, commit, prompt, contexte, résultats) ;
     - un prompt différent de celui du premier passage sur le test est refusé sans `--second-look`.
@@ -287,14 +287,14 @@ Chaque décision : ce qu'on a choisi, les alternatives écartées, pourquoi. Les
   - **Aucune autre règle enfreinte** : aucune remise, aucun chiffre inventé, aucun facteur ou sens faux. Aucun client ne finit avec le texte de repli.
   - **Le choix entre deux appels** rejoint la règle de référence 11 fois sur 12 au test ; le seul écart est listé dans le rapport.
   - **Les règles jamais enfreintes** sont faciles à suivre quand le schéma ferme l'action et les facteurs. Leur détection est démontrée par les tests, avec des réponses fabriquées.
-- **Relecture anti-fuite (agent `leakage-reviewer`, 2026-11-25).** Elle n'a trouvé aucune fuite : ni label ni donnée postérieure à la coupure dans la fiche (prompts identiques une fois le label retiré), aucun réglage sur le test, étapes 5 et 6 inchangées. Elle a relevé deux problèmes de protocole et quatre remarques, tous corrigés :
+- **Relecture anti-fuite (2026-11-25).** Elle n'a trouvé aucune fuite : ni label ni donnée postérieure à la coupure dans la fiche (prompts identiques une fois le label retiré), aucun réglage sur le test, étapes 5 et 6 inchangées. Elle a relevé deux problèmes de protocole et quatre remarques, tous corrigés :
   - **Contrôle Haiku.** Il a été ajouté après la lecture du test, et D-023 en tirait une conclusion sur le choix du modèle. Cette conclusion est retirée, et le contrôle ne choisit rien.
   - **Séparation entre mise au point et test.** Elle ne tenait qu'à une habitude : un `--live` interrogeait tous les échantillons. Elle est désormais garantie par le code.
   - **Réponses effacées.** Les réponses v1 et v2 de la mise au point avaient été effacées par le nettoyage du cache. Elles ne sont pas récupérables ; le récit des trois versions ci-dessus repose sur les notes de la session. Depuis, rien n'est plus effacé.
   - **Contrôle des chiffres.** Il acceptait les chiffres de la date de coupure ; ce n'est plus le cas.
   - **Incertitude.** Les comptes sont donnés avec un intervalle.
   - **Label.** Il est retiré par le code avant de construire les fiches.
-  - **Contexte du modèle.** Le mode script chargeait le `~/.claude/CLAUDE.md` de Martin (D-023). Il est exclu, et toutes les réponses ont été redemandées avec le même prompt v3. **Le test a donc été répondu deux fois avec le même prompt.** Les deux passages sont consignés, et les réponses du premier sont dans `llm_cache/stale.jsonl`. Le premier passage n'avait aucune réponse à reprendre, le second en a eu 2 : c'est la variabilité d'un passage à l'autre.
+  - **Contexte du modèle.** Le mode script chargeait un fichier d'instructions personnel (D-023). Il est exclu, et toutes les réponses ont été redemandées avec le même prompt v3. **Le test a donc été répondu deux fois avec le même prompt.** Les deux passages sont consignés, et les réponses du premier sont dans `llm_cache/stale.jsonl`. Le premier passage n'avait aucune réponse à reprendre, le second en a eu 2 : c'est la variabilité d'un passage à l'autre.
 - **Limites assumées.**
   - Seuls les chiffres écrits en chiffres sont contrôlés.
   - Le contrôle vérifie qu'un chiffre figure dans la fiche, pas qu'il est rattaché au bon fait (un « 30 » peut venir de « derniers 30 jours »).
@@ -309,7 +309,7 @@ Chaque décision : ce qu'on a choisi, les alternatives écartées, pourquoi. Les
     - la probabilité, la valeur nette et le gain espéré d'un appel ;
     - les actions permises ;
     - les facteurs SHAP, avec leur contribution pour le graphique ;
-    - la fiche d'action : réponse de Claude tirée du cache pour les 150 clients prioritaires, texte modèle pour les autres, règle pour les 507 clients à faible risque.
+    - la fiche d'action : réponse du LLM tirée du cache pour les 150 clients prioritaires, texte modèle pour les autres, règle pour les 507 clients à faible risque.
 
     Ce module n'appelle jamais le LLM.
   - **API FastAPI** (`churn.api`) :
@@ -318,7 +318,7 @@ Chaque décision : ce qu'on a choisi, les alternatives écartées, pourquoi. Les
     - `/customers/{id}` : 404 si le client n'est pas actif.
 
     Des schémas pydantic documentent les réponses sur `/docs`.
-  - **Appli Streamlit** (`app/streamlit_app.py`) : indicateurs, avertissement sur l'effet décembre, liste de priorité filtrable, fiche client avec graphique SHAP, raisons, points à aborder et origine du texte (Claude, modèle ou règle).
+  - **Appli Streamlit** (`app/streamlit_app.py`) : indicateurs, avertissement sur l'effet décembre, liste de priorité filtrable, fiche client avec graphique SHAP, raisons, points à aborder et origine du texte (LLM, modèle ou règle).
   - **Dépendances.**
     - Un groupe `app` (fastapi, uvicorn, streamlit, pyarrow). `uv sync` installe toujours tout, car les groupes par défaut sont `dev` et `app`.
     - `app/requirements.txt` est exporté de `uv.lock`, avec les versions exactes et les empreintes. La CI vérifie qu'il correspond au lock.
@@ -347,7 +347,7 @@ Chaque décision : ce qu'on a choisi, les alternatives écartées, pourquoi. Les
   - L'effet décembre (probabilité moyenne de 58 %, 935 appels rentables) vient de l'unique décembre vu à l'entraînement. L'appli l'affiche.
 - **Hébergement.** Voir D-026.
 
-## D-026 — Démo en ligne : Streamlit Community Cloud, déployée quand le dépôt devient public (choix de Martin)
+## D-026 — Démo en ligne : Streamlit Community Cloud, déployée quand le dépôt devient public
 
 - **Décision.**
   - **Où et comment.** L'appli est hébergée sur Streamlit Community Cloud, depuis la branche `main`, une fois le dépôt public. Fichier d'entrée `app/streamlit_app.py`, Python 3.12, adresse prévue `churn-retention-mbolmier.streamlit.app`.
@@ -355,12 +355,12 @@ Chaque décision : ce qu'on a choisi, les alternatives écartées, pourquoi. Les
   - **Code.** L'appli importe `churn.serving` directement depuis `src/`, sans installer le paquet.
   - **Ni clé ni LLM.** L'appli lit `app_data/scores.parquet` ; il n'y a ni clé, ni appel au LLM.
   - **Vérification.** Dans un environnement Python 3.12 neuf, avec le seul `app/requirements.txt` installé en vérifiant les empreintes et le paquet `churn` non installé, l'appli s'affiche entièrement (`streamlit.testing`).
-- **Visibilité : pas de phase privée (choix de Martin, 2026-11-25).**
+- **Visibilité : pas de phase privée (décision du 2026-11-25).**
   - **Ce que demande un dépôt privé.** Pour lire un dépôt privé, Streamlit demande à GitHub le droit `repo` : lire et écrire tous les dépôts publics et privés du compte (code, issues, PR, réglages, webhooks, clés de déploiement), avec en plus la gestion des ressources de ses organisations. Ce constat a été fait sur l'écran d'autorisation de GitHub, à la première tentative de déploiement.
-  - **Ce que Martin a choisi.** Il a refusé ce droit, trop large pour une démo, et l'autorisation a été annulée. L'appli sera déployée quand le dépôt deviendra public (étape 9, avec son accord), avec le seul accès aux dépôts publics que Streamlit a déjà. Elle sera donc publique en même temps que le dépôt.
+  - **Le choix retenu.** Ce droit a été refusé, car trop large pour une démo, et l'autorisation a été annulée. L'appli sera déployée quand le dépôt deviendra public (étape 9), avec le seul accès aux dépôts publics que Streamlit a déjà. Elle sera donc publique en même temps que le dépôt.
   - **Ce qui sera public.** Les scores, les facteurs SHAP et les fiches d'action de la coupure 2011-12-10. Ce sont des données dérivées des données publiques UCI (CC BY 4.0), avec les identifiants clients anonymes du jeu, sans aucune donnée personnelle.
 - **Déploiement (2026-11-28).**
-  - **Mise en ligne.** Le dépôt est passé en public avec l'accord de Martin. L'appli tourne sur https://churn-retention-mbolmier.streamlit.app, depuis `main`.
+  - **Mise en ligne.** Le dépôt est passé en public. L'appli tourne sur https://churn-retention-mbolmier.streamlit.app, depuis `main`.
   - **Dépendances utilisées.** Le journal confirme une installation par uv depuis `app/requirements.txt` (40 paquets, ni LightGBM ni MLflow), en Python 3.12.16. Il signale aussi la présence de `uv.lock` et de `pyproject.toml`, qui n'ont pas servi.
   - **Version de Python.** Le formulaire proposait Python 3.14 par défaut, et non 3.12 comme l'annonçait la documentation : la version a été choisie à la main.
   - **Seul écart avec le lock.** Community Cloud remplace d'office `pyarrow` 26.0.1 par la 24.0.0, à cause d'un plantage connu (apache/arrow#50471). Vérifié en ligne : le fichier de scores se lit et l'appli affiche les mêmes chiffres qu'en local.
@@ -378,10 +378,10 @@ Chaque décision : ce qu'on a choisi, les alternatives écartées, pourquoi. Les
   - Elle est hébergée aux États-Unis.
   - La documentation ne dit pas si l'on peut changer la branche d'une appli déployée : d'où le déploiement depuis `main` plutôt que depuis une branche d'étape.
 
-## D-027 — Option B : les annulations « Manual » deviennent des annulations dans les features (choix de Martin), test lu une troisième fois
+## D-027 — Option B : les annulations « Manual » deviennent des annulations dans les features, test lu une troisième fois
 
 - **Décision.**
-  - **Ce qui change.** Les lignes d'annulation « Manual » (code `M` sur une facture `C`, isolées par `stg_manual_cancellations`, D-021) entrent dans `customer_features` comme les annulations de produits : à leur propre date, sans être rattachées à la facture d'origine. Elles comptent dans le montant annulé (`cancelled_amount_180d`), donc dans le taux d'annulation (`cancellation_rate_180d`). Elles comptent aussi dans le nombre de factures annulées (`n_cancelled_invoices_180d`) : c'est le choix de Martin. Une facture qui mêle des annulations de produits et une ligne « Manual » compte une seule fois.
+  - **Ce qui change.** Les lignes d'annulation « Manual » (code `M` sur une facture `C`, isolées par `stg_manual_cancellations`, D-021) entrent dans `customer_features` comme les annulations de produits : à leur propre date, sans être rattachées à la facture d'origine. Elles comptent dans le montant annulé (`cancelled_amount_180d`), donc dans le taux d'annulation (`cancellation_rate_180d`). Elles comptent aussi dans le nombre de factures annulées (`n_cancelled_invoices_180d`) : c'est le choix retenu. Une facture qui mêle des annulations de produits et une ligne « Manual » compte une seule fois.
   - **Ce qui ne change pas.**
     - Les ventes restent brutes (`sales_90d`, `sales_180d`, panier moyen), comme pour les annulations de produits. Récence, ancienneté, jours d'achat, factures, produits distincts et pays ne lisent que les lignes de produits.
     - Le label et la population ignorent toujours les annulations : un achat reste un achat, même annulé le jour même.
@@ -397,16 +397,16 @@ Chaque décision : ce qu'on a choisi, les alternatives écartées, pourquoi. Les
   - **La validation d'abord.** `churn.train` lit la validation et le test dans la même exécution. La sélection est donc d'abord lancée seule (`select_model`, qui ne reçoit pas le test), et ses résultats sont écrits ci-dessous et commités. Ensuite seulement, `churn.train` refait la même sélection (graines fixes) et lit le test.
   - **L'option B reste, quel que soit le test.** Le problème a été trouvé par une ligne du test : le client 15098 y est parti, puisque seul un client parti rapporte un gain (D-021). La correction change justement cette ligne. Comparer la PR-AUC du test à celle de D-017 pour garder ou annuler l'option B reviendrait à choisir sur le test. L'avant-après se juge sur la validation (PR-AUC de 0,703 en D-017) ; l'écart au test est seulement décrit.
   - La correction reste une règle générale, appliquée de la même façon à toutes les coupures. Elle n'a aucun paramètre, donc rien n'y est réglé d'après le test.
-- **Fiches LLM (choix de Martin).**
+- **Fiches LLM.**
   - Les probabilités et les facteurs SHAP changent avec le modèle, donc les fiches de faits aussi : presque aucune réponse du cache ne correspond plus.
-  - Toutes les réponses sont redemandées à Claude (`churn.llm_eval --live --final`), avec le même modèle, le même contexte et le même prompt v3.
+  - Toutes les réponses sont redemandées au LLM (`churn.llm_eval --live --final`), avec le même modèle, le même contexte et le même prompt v3.
   - C'est le **troisième passage de l'échantillon du test**. Il est consigné dans `llm_cache/eval_runs.json` avec une note, et les anciennes réponses vont dans `stale.jsonl`. Le prompt n'est pas modifié d'après ce passage.
 - **Alternatives.**
-  - Compter les lignes « Manual » dans les montants seulement (écarté par Martin). 104 lignes d'entraînement auraient alors un montant annulé avec « 0 facture annulée ». Et l'appel qualité (D-022), permis seulement quand ce nombre est positif, leur resterait fermé.
+  - Compter les lignes « Manual » dans les montants seulement (écarté). 104 lignes d'entraînement auraient alors un montant annulé avec « 0 facture annulée ». Et l'appel qualité (D-022), permis seulement quand ce nombre est positif, leur resterait fermé.
   - Des ventes nettes des annulations. Toutes les lignes qui ont une annulation de produit changeraient, pas seulement ces 340. Et une annulation serait parfois déduite de ventes d'une autre fenêtre, quand la commande d'origine est plus ancienne.
   - Garder les lignes « Manual » dans `stg_transactions`. Elles changeraient les comptes du nettoyage et la règle « produits seulement » (D-012), alors que le modèle dédié existe déjà.
   - Ne rien changer : c'était le statu quo de D-021.
-  - Garder les textes modèles au lieu de redemander les réponses (écarté par Martin) : la démo n'afficherait plus aucun texte de Claude.
+  - Garder les textes modèles au lieu de redemander les réponses (écarté) : la démo n'afficherait plus aucun texte du LLM.
 - **Pourquoi.**
   - Une annulation « Manual » est un avoir comme un autre : la commande est restée dans les ventes, mais le client ne l'a pas payée. Pour une annulation de produit, le modèle voit la vente et l'annulation ; pour une annulation « Manual », il ne voyait que la vente.
   - Traiter les deux de la même façon rend les features cohérentes avec la valeur du gain (D-021) et avec la règle « annulations à leur propre date ».
@@ -426,13 +426,13 @@ Chaque décision : ce qu'on a choisi, les alternatives écartées, pourquoi. Les
   - **Fuites volontaires.**
     - Lignes « Manual » qui échappent au filtre de date : le recomptage échoue sur 755 lignes réelles (essai sur une copie de l'entrepôt). Sur le jeu synthétique, le test « voyage dans le temps » échoue aux trois coupures, même sans le recomptage.
     - Lignes « Manual » du jour de la coupure : le recomptage échoue, et le test « voyage dans le temps » aussi.
-    - Lignes « Manual » retirées du nombre de factures (l'option écartée par Martin) : le premier nouveau test échoue.
+    - Lignes « Manual » retirées du nombre de factures (l'option écartée) : le premier nouveau test échoue.
   - **Données réelles.**
     - `dbt build` passe ses 39 tests.
     - Entre l'ancienne et la nouvelle table, seules les trois features d'annulation changent : sur 340 lignes d'entraînement, 34 de validation, 43 de test et 59 de score.
     - Les ventes bougent d'au plus 7 × 10⁻¹¹ £, parce que DuckDB additionne en parallèle, dans un ordre qui varie d'une construction à l'autre.
     - Le taux d'annulation dépasse 1 sur 47 lignes au lieu de 16 : un avoir « Manual » peut porter sur une commande plus ancienne que la fenêtre. Il monte jusqu'à 14,3 pour le client 17017.
-- **Relecture anti-fuite (agent `leakage-reviewer`, 2026-11-28).**
+- **Relecture anti-fuite (2026-11-28).**
   - **Verdict.** Elle ne trouve aucune fuite. Elle a recalculé les trois features depuis la table brute, et les 28 602 lignes concordent. Elle a vérifié que les avoirs « Manual » portent leur vraie date, puisque les numéros de facture croissent avec le temps, et que leur dédoublonnage tient. Elle n'a calculé aucune statistique sur le label du test.
   - **Ses remarques, toutes traitées avant le réentraînement :**
     - `churn.train` lit la validation et le test en une seule fois : la sélection est donc lancée seule d'abord (voir plus haut) ;
@@ -461,13 +461,13 @@ Chaque décision : ce qu'on a choisi, les alternatives écartées, pourquoi. Les
   - **Le client 15098.** Il devient l'exemple « client à un seul jour d'achat le plus à risque » de `docs/explanations.md`, choisi par le code (92,8 %, porté par son taux d'annulation de 98 %). C'est l'effet attendu de la correction sur la ligne même qui l'a fait trouver. Cela ne prouve rien de plus.
   - **Le gain (scénario central).** 113 clients appelés (5,9 %), pour un gain net de 1 031 £ par trimestre (117 et 920 £ avant), ou 759 £ sans le meilleur client. Prudent : −108 £ (−78 £ avant) ; optimiste : 15 341 £ (15 105 £ avant). Classer par probabilité seule rapporte au mieux 19 £, avec un seul appel, et perd de l'argent dès le troisième.
 - **Fiches LLM : résultat du troisième passage** (consigné dans `llm_cache/eval_runs.json`).
-  - **Réponses.** 267 réponses sont redemandées à Claude. Une seule fiche est restée identique au caractère près : celle du client 14482, dans l'échantillon de mise au point (probabilité arrondie au pour cent, mêmes facteurs). Sa réponse est reprise du cache, comme le veut la clé. Les 269 autres anciennes réponses sont dans `stale.jsonl`.
+  - **Réponses.** 267 réponses sont redemandées au LLM. Une seule fiche est restée identique au caractère près : celle du client 14482, dans l'échantillon de mise au point (probabilité arrondie au pour cent, mêmes facteurs). Sa réponse est reprise du cache, comme le veut la clé. Les 269 autres anciennes réponses sont dans `stale.jsonl`.
   - **Test.** 48 des 50 premières réponses passent toutes les règles. Les 2 autres (clients 14257 et 15582) avaient une phrase de synthèse de plus de 25 mots, et la relance les a corrigées. Le taux de premières réponses à reprendre reste de 4 %, avec un intervalle exact à 95 % de 0,5 % à 13,7 %. Le choix entre deux appels rejoint la règle de référence 12 fois sur 12 (11 sur 12 au passage précédent).
   - **Contrôle et démo.** Le contrôle (Haiku 5.5) n'a aucune réponse à reprendre sur 50, la démo aucune sur 150. Aucun client ne finit avec le texte de repli.
   - **Ce que ce passage ne règle pas.** Le prompt reste le v3, et aucune réponse n'a été choisie entre deux passages.
 - **Scores de la démo** (coupure 2011-12-10, 2 885 clients actifs).
   - 932 appels rentables (935 avant), dont 66 appels qualité (57 avant) ; 1 479 e-mails (1 443) ; 474 clients sans action (507).
   - La probabilité moyenne reste de 58 % : c'est l'effet décembre (D-025).
-  - Les 150 clients prioritaires ont une fiche rédigée par Claude.
+  - Les 150 clients prioritaires ont une fiche rédigée par le LLM.
   - Les captures de l'appli du README ont été refaites.
   - **Correction du service.** `churn.score` arrondissait le gain espéré d'un appel au centime. Celui du client 17966 (0,0035 £, appel permis) devenait donc 0,00 £, et un test de l'appli l'a signalé. Le gain est désormais stocké sans arrondi, et l'appli l'affiche toujours au centime. Un test unitaire couvre ce cas.

@@ -89,7 +89,7 @@ def run(path: Path = SCORES_PATH) -> Path:
     df = load_split(SCORE_SPLIT)
     if df[LABEL].notna().any():
         raise ValueError("the scoring cutoff must be unlabelled")
-    client = CachedClient(ResponseCache(config.LLM_CACHE_PATH))  # replay only: never calls Claude
+    client = CachedClient(ResponseCache(config.LLM_CACHE_PATH))  # replay only: never calls the LLM
     records = build_records(model, df, client)
     train = load_dataset()
     train = train[train["split"] == "train"]

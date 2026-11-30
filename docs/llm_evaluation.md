@@ -8,9 +8,9 @@ D-022 to D-024 in [decisions.md](decisions.md).
   (D-020: a call only if its expected gain is positive; an email if the churn probability
   reaches the frozen threshold; otherwise no contact and no LLM call), and the brief for the
   account manager: headline, reasons citing the customer's own SHAP factors, talking points.
-- **Model.** `claude-opus-5-5` through Claude Code in print mode (`claude -p --json-schema`), effort
+- **Model.** `claude-opus-5-5` through its CLI in print mode (`claude -p --json-schema`), effort
   `low`, prompt `retention-v3`. 268 answers in the cache. Besides our
-  prompts, the model receives only what Claude Code adds by itself (the account's email
+  prompts, the model receives only what the CLI adds by itself (the account's email
   address): user settings and CLAUDE.md files are left out.
 - **Guardrails.** JSON schema (the action and the cited factors are restricted to the allowed
   values), no discount or other concession, no number missing from the fact sheet, length
@@ -79,7 +79,7 @@ no run uses any more are moved to `llm_cache/stale.jsonl`, not deleted.
 | 2026-11-25T19:38:57 | e5b846b | retention-v3 | claude-code print mode, user settings loaded (incl. ~/.claude/CLAUDE.md), empty cwd | 50 | 0 | not run | first answer of the test sample, prompt frozen at v3 after the dev sample (reconstructed from docs/llm_evaluation.md at 82b0d56 and the run log; answers in stale.jsonl) |
 | 2026-11-25T19:45:10 | e5b846b + uncommitted (control arm, committed as 151d932) | retention-v3 | claude-code print mode, user settings loaded (incl. ~/.claude/CLAUDE.md), empty cwd | 50 | 0 | 0 | control arm added after reading the first run, because no guardrail had fired; eval answers replayed from the cache (reconstructed from docs/llm_evaluation.md at 82b0d56; answers in stale.jsonl) |
 | 2026-11-25T19:58:28 | 9b47829 + uncommitted (docs/decisions.md only) | retention-v3 | claude-code print mode, --setting-sources=project,local, empty cwd | 48 | 2 | 1 | re-run after the leakage review: same prompt v3, user settings left out of the context, effort and context added to the cache key, so every answer was asked again |
-| 2026-11-28T10:02:22 | 3fe3a71 + uncommitted (regenerated reports and figures, README, docs/decisions.md; no code change) | retention-v3 | claude-code print mode, --setting-sources=project,local, empty cwd | 48 | 2 | 0 | third answer of the test sample (D-027, Martin's choice): Manual cancellation lines now count in the cancellation features, the model was retrained and every fact sheet changed, so no cached answer matched; same prompt v3, model, effort and context [added after the run: one dev fact sheet, customer 14482, stayed identical, so its cached answer was reused] |
+| 2026-11-28T10:02:22 | 3fe3a71 + uncommitted (regenerated reports and figures, README, docs/decisions.md; no code change) | retention-v3 | claude-code print mode, --setting-sources=project,local, empty cwd | 48 | 2 | 0 | third answer of the test sample (D-027, business decision): Manual cancellation lines now count in the cancellation features, the model was retrained and every fact sheet changed, so no cached answer matched; same prompt v3, model, effort and context [added after the run: one dev fact sheet, customer 14482, stayed identical, so its cached answer was reused] |
 
 ## Examples (eval)
 

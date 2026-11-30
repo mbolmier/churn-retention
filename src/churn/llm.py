@@ -104,7 +104,7 @@ class ClaudeCodeClient:
         ]
 
     def complete(self, request: LLMRequest) -> LLMResponse:
-        # Lets the script run from inside a Claude Code session too.
+        # The CLI refuses to start when CLAUDECODE says it runs inside another of its sessions.
         env = {k: v for k, v in os.environ.items() if k != "CLAUDECODE"}
         error = "no attempt"
         for attempt in range(self.attempts):
