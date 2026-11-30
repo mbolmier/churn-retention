@@ -287,7 +287,7 @@ Chaque décision : ce qu'on a choisi, les alternatives écartées, pourquoi. Les
   - **Aucune autre règle enfreinte** : aucune remise, aucun chiffre inventé, aucun facteur ou sens faux. Aucun client ne finit avec le texte de repli.
   - **Le choix entre deux appels** rejoint la règle de référence 11 fois sur 12 au test ; le seul écart est listé dans le rapport.
   - **Les règles jamais enfreintes** sont faciles à suivre quand le schéma ferme l'action et les facteurs. Leur détection est démontrée par les tests, avec des réponses fabriquées.
-- **Relecture anti-fuite (agent `leakage-reviewer`, 2026-11-25).** Elle n'a trouvé aucune fuite : ni label ni donnée postérieure à la coupure dans la fiche (prompts identiques une fois le label retiré), aucun réglage sur le test, étapes 5 et 6 inchangées. Elle a relevé deux problèmes de protocole et quatre remarques, tous corrigés :
+- **Relecture anti-fuite (2026-11-25).** Elle n'a trouvé aucune fuite : ni label ni donnée postérieure à la coupure dans la fiche (prompts identiques une fois le label retiré), aucun réglage sur le test, étapes 5 et 6 inchangées. Elle a relevé deux problèmes de protocole et quatre remarques, tous corrigés :
   - **Contrôle Haiku.** Il a été ajouté après la lecture du test, et D-023 en tirait une conclusion sur le choix du modèle. Cette conclusion est retirée, et le contrôle ne choisit rien.
   - **Séparation entre mise au point et test.** Elle ne tenait qu'à une habitude : un `--live` interrogeait tous les échantillons. Elle est désormais garantie par le code.
   - **Réponses effacées.** Les réponses v1 et v2 de la mise au point avaient été effacées par le nettoyage du cache. Elles ne sont pas récupérables ; le récit des trois versions ci-dessus repose sur les notes de la session. Depuis, rien n'est plus effacé.
@@ -432,7 +432,7 @@ Chaque décision : ce qu'on a choisi, les alternatives écartées, pourquoi. Les
     - Entre l'ancienne et la nouvelle table, seules les trois features d'annulation changent : sur 340 lignes d'entraînement, 34 de validation, 43 de test et 59 de score.
     - Les ventes bougent d'au plus 7 × 10⁻¹¹ £, parce que DuckDB additionne en parallèle, dans un ordre qui varie d'une construction à l'autre.
     - Le taux d'annulation dépasse 1 sur 47 lignes au lieu de 16 : un avoir « Manual » peut porter sur une commande plus ancienne que la fenêtre. Il monte jusqu'à 14,3 pour le client 17017.
-- **Relecture anti-fuite (agent `leakage-reviewer`, 2026-11-28).**
+- **Relecture anti-fuite (2026-11-28).**
   - **Verdict.** Elle ne trouve aucune fuite. Elle a recalculé les trois features depuis la table brute, et les 28 602 lignes concordent. Elle a vérifié que les avoirs « Manual » portent leur vraie date, puisque les numéros de facture croissent avec le temps, et que leur dédoublonnage tient. Elle n'a calculé aucune statistique sur le label du test.
   - **Ses remarques, toutes traitées avant le réentraînement :**
     - `churn.train` lit la validation et le test en une seule fois : la sélection est donc lancée seule d'abord (voir plus haut) ;
