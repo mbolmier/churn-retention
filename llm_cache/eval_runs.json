@@ -82,7 +82,7 @@
     "effort": "low",
     "context": "claude-code print mode, --setting-sources=project,local, empty cwd",
     "second_look": false,
-    "note": "third answer of the test sample (D-027, Martin's choice): Manual cancellation lines now count in the cancellation features, the model was retrained and every fact sheet changed, so no cached answer matched; same prompt v3, model, effort and context [added after the run: one dev fact sheet, customer 14482, stayed identical, so its cached answer was reused]",
+    "note": "third answer of the test sample (D-027, business decision): Manual cancellation lines now count in the cancellation features, the model was retrained and every fact sheet changed, so no cached answer matched; same prompt v3, model, effort and context [added after the run: one dev fact sheet, customer 14482, stayed identical, so its cached answer was reused]",
     "eval": {
       "accepted on the first answer": 48,
       "accepted after one retry": 2,
