@@ -8,9 +8,9 @@ D-022 to D-024 in [decisions.md](decisions.md).
   (D-020: a call only if its expected gain is positive; an email if the churn probability
   reaches the frozen threshold; otherwise no contact and no LLM call), and the brief for the
   account manager: headline, reasons citing the customer's own SHAP factors, talking points.
-- **Model.** `claude-opus-5-5` through Claude Code in print mode (`claude -p --json-schema`), effort
+- **Model.** `claude-opus-5-5` through its CLI in print mode (`claude -p --json-schema`), effort
   `low`, prompt `retention-v3`. 268 answers in the cache. Besides our
-  prompts, the model receives only what Claude Code adds by itself (the account's email
+  prompts, the model receives only what the CLI adds by itself (the account's email
   address): user settings and CLAUDE.md files are left out.
 - **Guardrails.** JSON schema (the action and the cited factors are restricted to the allowed
   values), no discount or other concession, no number missing from the fact sheet, length

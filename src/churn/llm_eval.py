@@ -6,7 +6,7 @@ Samples, drawn with a fixed seed:
 - ``control``: the eval customers with a smaller model, to see if the guardrails ever fire;
 - ``demo``: scoring cutoff (2011-12-10), the customers the app shows first (highest call gain).
 
-The code enforces the protocol: a live run asks Claude for the dev sample only unless
+The code enforces the protocol: a live run asks the LLM for the dev sample only unless
 ``--final`` is given; every final run is logged in ``llm_cache/eval_runs.json``; a prompt
 version different from the one the test sample was first answered with is refused without
 ``--second-look``. The checks are automatic (guardrails, agreement with a simple rule); the
@@ -14,7 +14,7 @@ usefulness of the texts is left to a human review. No label is read.
 
 Usage:
     uv run python -m churn.llm_eval                  # replays the versioned cache (no login)
-    uv run python -m churn.llm_eval --live           # prompt work: asks Claude for dev only
+    uv run python -m churn.llm_eval --live           # prompt work: asks the LLM for dev only
     uv run python -m churn.llm_eval --live --final   # frozen prompt: eval, control and demo too
 """
 
@@ -169,7 +169,7 @@ def _median(values) -> float | str:
 
 
 def run_samples(model, clients: dict, workers: int = 4) -> dict[str, tuple[list, list]]:
-    """Answers for every sample; ``clients`` says which ones may ask Claude (cache misses)."""
+    """Answers for every sample; ``clients`` says which ones may ask the LLM (cache misses)."""
     out = {}
     for name, (split, sizes) in SAMPLES.items():
         facts = draw_sample(build_facts(model, load_split(split)), sizes)
@@ -189,7 +189,7 @@ def run_samples(model, clients: dict, workers: int = 4) -> dict[str, tuple[list,
 
 
 def choose_clients(replay, live=None, final: bool = False) -> dict:
-    """Which client answers each sample: only dev may ask Claude, unless the run is final."""
+    """Which client answers each sample: only dev may ask the LLM, unless the run is final."""
     asked = {"dev", *FINAL} if final else {"dev"}
     return {name: live if live is not None and name in asked else replay for name in COLUMNS}
 
@@ -371,9 +371,9 @@ D-022 to D-024 in [decisions.md](decisions.md).
   (D-020: a call only if its expected gain is positive; an email if the churn probability
   reaches the frozen threshold; otherwise no contact and no LLM call), and the brief for the
   account manager: headline, reasons citing the customer's own SHAP factors, talking points.
-- **Model.** `{model}` through Claude Code in print mode (`claude -p --json-schema`), effort
+- **Model.** `{model}` through its CLI in print mode (`claude -p --json-schema`), effort
   `{effort}`, prompt `{PROMPT_VERSION}`. {cache_size} answers in the cache. Besides our
-  prompts, the model receives only what Claude Code adds by itself (the account's email
+  prompts, the model receives only what the CLI adds by itself (the account's email
   address): user settings and CLAUDE.md files are left out.
 - **Guardrails.** JSON schema (the action and the cited factors are restricted to the allowed
   values), no discount or other concession, no number missing from the fact sheet, length
@@ -471,11 +471,11 @@ and would an account manager use the talking points (1 = no, 2 = partly, 3 = yes
 def main(argv: Sequence[str] | None = None) -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--live", action="store_true", help="ask Claude for missing dev answers")
+    parser.add_argument("--live", action="store_true", help="ask the LLM for missing dev answers")
     parser.add_argument("--final", action="store_true", help="with --live: eval, control, demo")
     parser.add_argument("--second-look", action="store_true", help="new prompt on the test")
     parser.add_argument("--note", default="", help="why this final run (logged)")
-    parser.add_argument("--workers", type=int, default=4, help="parallel Claude Code calls")
+    parser.add_argument("--workers", type=int, default=4, help="parallel LLM calls")
     parser.add_argument("--report", type=Path, default=REPORT_PATH)
     args = parser.parse_args(argv)
     if args.final and not args.live:
