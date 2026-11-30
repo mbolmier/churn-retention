@@ -10,7 +10,7 @@ import json
 import os
 from collections import Counter
 from dataclasses import dataclass
-from functools import cache
+from functools import lru_cache
 from pathlib import Path
 
 import pyarrow.parquet as pq
@@ -80,7 +80,17 @@ def read_scores(path: Path = SCORES_PATH) -> Scores:
     return Scores(customers, meta)
 
 
-@cache
 def load_scores(path: Path = SCORES_PATH) -> Scores:
-    """Cached read for the API and the app (the file only changes with a new release)."""
-    return read_scores(path)
+    """Cached read for the API and the app, read again as soon as the file changes.
+
+    The cache key includes the file's modification time and size: when a new release
+    replaces ``scores.parquet`` (a push to ``main`` that Streamlit pulls), a long-running
+    process serves the new scores without a restart.
+    """
+    stat = Path(path).stat()
+    return _read_cached(str(path), stat.st_mtime_ns, stat.st_size)
+
+
+@lru_cache(maxsize=2)
+def _read_cached(path: str, mtime_ns: int, size: int) -> Scores:
+    return read_scores(Path(path))

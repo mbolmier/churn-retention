@@ -4,6 +4,7 @@ They read the versioned scores file (app_data/scores.parquet): no warehouse, mod
 LLM is needed, as in CI, in the Docker image and in the online demo.
 """
 
+import os
 import subprocess
 import sys
 
@@ -92,6 +93,18 @@ def test_scores_round_trip_through_parquet(tmp_path):
     assert list(back.customers) == rows and back.meta["customers"] == 2
     assert [c["customer_id"] for c in back.select("no_action")] == [1]
     assert [c["customer_id"] for c in back.select(limit=1, offset=1)] == [1]
+
+
+def test_a_replaced_scores_file_is_read_again(tmp_path):
+    # A long-running app must serve a new release without a restart (D-025).
+    path = tmp_path / "s.parquet"
+    write_scores([record(1, 5.0)], {"cutoff_date": "2011-12-10"}, path)
+    first = serving.load_scores(path)
+    assert serving.load_scores(path) is first  # unchanged file: cached
+    write_scores([record(1, 5.0), record(2, 3.0)], {"cutoff_date": "2011-12-10"}, path)
+    later = path.stat().st_mtime_ns + 1_000_000_000  # coarse file clocks
+    os.utime(path, ns=(later, later))
+    assert [c["customer_id"] for c in serving.load_scores(path).customers] == [1, 2]
 
 
 def test_season_reference_reads_the_training_cutoffs_of_the_same_month():
