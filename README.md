@@ -10,7 +10,7 @@ Prédire quels clients d'un grossiste en ligne vont arrêter d'acheter, explique
 > - **Data and pipeline.** An end-to-end churn project on the public Online Retail II dataset (a UK online wholesaler of gifts, mostly B2B). A SQL pipeline in dbt + DuckDB builds one row per customer and monthly cutoff, with a "time travel" test against leakage.
 > - **Model.** LightGBM, benchmarked against an RFM rule and a logistic regression under strict time-based validation (train, validation and test cutoffs). It is calibrated, and every run is tracked in MLflow.
 > - **Explanation and value.** SHAP explanations per customer, and a business gain curve under stated assumptions.
-> - **LLM layer.** Claude writes a retention brief from each customer's SHAP factors. It works within a JSON schema and code-level guardrails, and its answers are cached in the repository, so the demo needs no API key.
+> - **LLM layer.** An LLM writes a retention brief from each customer's SHAP factors. It works within a JSON schema and code-level guardrails, and its answers are cached in the repository, so the demo needs no API key.
 > - **Serving.** Batch scores are served by a FastAPI API and a Streamlit app ([live demo](https://churn-retention-mbolmier.streamlit.app)), in a slim Docker image tested in CI.
 > - **Honest results.** On the test cutoff (read three times, each read declared beforehand), LightGBM (PR-AUC 0.561) is not significantly better than the logistic regression (0.543); both beat the RFM rule (0.506). A sales-call campaign targeted by expected gain nets about £1,030 per quarter in the central scenario, and loses money in the prudent one.
 
@@ -44,14 +44,14 @@ Tous les chiffres viennent de la coupure de test (2011-09-01 : 1 919 clients act
 
 - **LightGBM ne bat pas la logistique de façon démontrable.** L'écart de PR-AUC est de +0,018, avec un intervalle bootstrap à 95 % de [−0,001 ; +0,035]. LightGBM bat la règle RFM, avec un écart de +0,055 et un intervalle de [+0,021 ; +0,087] ; la logistique la devance aussi (0,543 contre 0,506). Le modèle final a été choisi sur la validation, et on n'en change pas d'après le test.
 - **Les probabilités sont bien calibrées** : 33,0 % de départs prédits pour 31,9 % observés.
-- **Gain d'une campagne d'appels** (hypothèses de Martin, D-020 et D-021). Un appel coûte 20 £, retient 20 % des clients qui seraient partis, et la marge est de 30 %. On appelle un client quand son gain espéré est positif :
+- **Gain d'une campagne d'appels** (hypothèses retenues, D-020 et D-021). Un appel coûte 20 £, retient 20 % des clients qui seraient partis, et la marge est de 30 %. On appelle un client quand son gain espéré est positif :
   - **scénario central** : 113 appels (6 % des clients), **1 031 £ de gain net par trimestre** ;
   - **scénario prudent** (10 %, 30 £, 25 %) : −108 £ ;
   - **scénario optimiste** (30 %, 10 £, 40 %) : 15 341 £.
 
   Cibler par probabilité seule ne rapporte rien : 19 £ au mieux avec un seul appel, et une perte dès le troisième. Le gain dépend surtout d'hypothèses qu'une vraie campagne avec un groupe témoin devrait mesurer.
 - **Couche LLM** (D-022 à D-024).
-  - **Résultat.** Sur 50 clients du test, 48 premières réponses de Claude respectent toutes les règles. Les 2 autres avaient une phrase de synthèse trop longue, corrigée par une relance.
+  - **Résultat.** Sur 50 clients du test, 48 premières réponses du LLM respectent toutes les règles. Les 2 autres avaient une phrase de synthèse trop longue, corrigée par une relance.
   - **Ce qui n'arrive jamais.** Aucune remise, aucun chiffre inventé, aucun facteur cité à contresens.
   - **Ce qui manque.** Ces contrôles automatiques ne disent rien de l'utilité des textes, qui demande une relecture humaine.
 
@@ -63,7 +63,7 @@ En ligne sur [churn-retention-mbolmier.streamlit.app](https://churn-retention-mb
 
 ![Vue d'ensemble de l'appli](docs/figures/app_overview.png)
 
-Fiche d'un client : facteurs SHAP, action choisie et texte rédigé par Claude, avec son origine :
+Fiche d'un client : facteurs SHAP, action choisie et texte rédigé par le LLM, avec son origine :
 
 ![Fiche d'un client](docs/figures/app_customer.png)
 
@@ -76,7 +76,7 @@ flowchart LR
   C -->|"churn.train<br/>entraînement, validation, test"| D["LightGBM calibré<br/>suivi MLflow"]
   D -->|churn.explain| E["Facteurs SHAP"]
   D -->|churn.gain| F["Règle du gain espéré<br/>appel, e-mail ou rien"]
-  E --> G["Fiche d'action<br/>Claude + garde-fous<br/>cache versionné"]
+  E --> G["Fiche d'action<br/>LLM + garde-fous<br/>cache versionné"]
   F --> G
   G -->|churn.score| H["scores.parquet<br/>coupure 2011-12-10"]
   H --> I["API FastAPI"]
@@ -124,7 +124,7 @@ uv run pytest                       # tests, sans données réelles ni clé
 uv run mlflow ui --backend-store-uri sqlite:///mlflow.db   # historique des essais
 ```
 
-**Redemander les fiches à Claude.** Il faut être connecté à Claude Code. `uv run python -m churn.llm_eval --live` ne redemande que l'échantillon de mise au point ; il faut ajouter `--final` pour le test, le contrôle et la démo. Le prompt est figé : en changer sur le test est refusé sans `--second-look`.
+**Redemander les fiches au LLM.** Le modèle utilisé est Claude Opus 5.5 (`claude-opus-5-5`) ; un appel en direct demande d'être connecté à la CLI Claude Code. `uv run python -m churn.llm_eval --live` ne redemande que l'échantillon de mise au point ; il faut ajouter `--final` pour le test, le contrôle et la démo. Le prompt est figé : en changer sur le test est refusé sans `--second-look`.
 
 **Image Docker.** Elle lance l'appli par défaut, ou l'API :
 
@@ -146,7 +146,7 @@ docker run --rm -p 8000:8000 churn-retention uvicorn churn.api:app --host 0.0.0.
 - **LLM.**
   - **Contrôles.** Ils vérifient les règles (remise, chiffres, facteurs, budget), pas l'exactitude d'un fait énoncé sans chiffre : cela demande une relecture humaine.
   - **Cache.** Il ne couvre que les 150 clients prioritaires de la démo ; les autres reçoivent un texte modèle, signalé comme tel.
-  - **Appel du modèle.** Claude est appelé en mode script de Claude Code, avec un abonnement personnel. En production, on passerait par l'API avec une clé.
+  - **Appel du modèle.** Le LLM est appelé en mode script, par sa CLI, avec un abonnement personnel. En production, on passerait par l'API avec une clé.
 
 ## Données et licence
 
