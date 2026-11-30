@@ -26,9 +26,9 @@ ACTION_LABELS = {
     "no_action": "No contact",
 }
 SOURCE_LABELS = {
-    "llm": "Written by Claude, accepted by the guardrails",
-    "llm_retry": "Written by Claude, accepted after one correction",
-    "template": "Template: no Claude answer cached for this customer",
+    "llm": "Written by the LLM, accepted by the guardrails",
+    "llm_retry": "Written by the LLM, accepted after one correction",
+    "template": "Template: no LLM answer cached for this customer",
     "rule": "Rule: low risk, no contact and no LLM call",
 }
 RED, BLUE = "#e34948", "#2a78d6"  # raises / lowers the risk
@@ -47,7 +47,7 @@ st.title("Which wholesale customers to contact this quarter")
 st.caption(
     f"UK online wholesaler of gifts and homeware, active customers at the scoring cutoff "
     f"({summary['cutoff_date']}). Churn = no purchase in the next 90 days. "
-    "Model: LightGBM, calibrated; actions: expected-gain rule; briefs: Claude with guardrails."
+    "Model: LightGBM, calibrated; actions: expected-gain rule; briefs: LLM with guardrails."
 )
 
 calls = sum(summary["actions"][a] for a in CALLS)
@@ -75,7 +75,7 @@ with st.sidebar:
     segments = st.multiselect(
         "Segment", ["regular customer", "new customer"], ["regular customer", "new customer"]
     )
-    only_llm = st.toggle("Only briefs written by Claude", value=False)
+    only_llm = st.toggle("Only briefs written by the LLM", value=False)
 
 rows = [
     c

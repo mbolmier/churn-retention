@@ -1,4 +1,4 @@
-"""Protocol of the LLM evaluation (D-024): what may ask Claude, and the frozen prompt."""
+"""Protocol of the LLM evaluation (D-024): what may ask the LLM, and the frozen prompt."""
 
 import pytest
 
@@ -6,7 +6,7 @@ from churn import llm_eval
 from churn.retention import PROMPT_VERSION
 
 
-def test_a_live_run_asks_claude_for_the_dev_sample_only():
+def test_a_live_run_asks_the_llm_for_the_dev_sample_only():
     replay, live = object(), object()
     clients = llm_eval.choose_clients(replay, live)
     assert clients["dev"] is live

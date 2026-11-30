@@ -46,7 +46,7 @@ class Assumptions:
     discount: float = 0.0  # share of the next quarter's revenue given back (option B)
 
 
-# Business hypotheses chosen by Martin (D-020): a sales call, no discount. The central
+# Assumptions retained as a business decision (D-020): a sales call, no discount. The central
 # scenario drives the figure and the targeting rule; the two others are sensitivity.
 SCENARIOS: dict[str, Assumptions] = {
     "prudent": Assumptions(success_rate=0.10, cost_per_contact=30.0, margin=0.25),
